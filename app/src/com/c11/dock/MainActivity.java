@@ -1182,12 +1182,47 @@ public final class MainActivity extends Activity {
                 rescuePassenger();
             }
         }));
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp2.leftMargin = Ui.dp(this, 8);
+        row.addView(Ui.button(this, "恢复侧边栏", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                restoreNavBarNow();
+            }
+        }), lp2);
         TextView st = Ui.text(this, "副屏黑了、⌂拉不回时点它", 11, Ui.DIM);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = Ui.dp(this, 10);
         row.addView(st, lp);
         return row;
+    }
+
+    /**
+     * 副屏左侧那条侧栏是 copilotshowapp 用 SYSTEM_ALERT_WINDOW 叠的悬浮窗，
+     * appops 被 deny 就整条消失。这里把权限放回 allow，让它重新出现。
+     */
+    private void restoreNavBarNow() {
+        status.setText("正在恢复副屏侧边栏…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String err = NavService.restoreNavBar(MainActivity.this);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (err == null) {
+                            status.setText("侧边栏权限已放回 allow（"
+                                    + NavService.NAVBAR_PKG + " 的 "
+                                    + NavService.OP_OVERLAY + "），那条侧栏应该已经回来了。");
+                        } else {
+                            status.setText("侧边栏没恢复：\n" + err);
+                        }
+                    }
+                });
+            }
+        }, "restore-navbar").start();
     }
 
     /** 那个屏现在该按哪块算：设置里选过就用选的，没选就取第一块非主屏。 */
@@ -1225,6 +1260,8 @@ public final class MainActivity extends Activity {
                                     + "那块屏现在应该回到 copilotshowapp 了。");
                         } else if (NavService.NOOP.equals(err)) {
                             status.setText("display " + d + " 本来就停在桌面上了。");
+                        } else if (err.startsWith("桌面已拉回")) {
+                            status.setText(err);
                         } else {
                             status.setText("没拉动：\n" + err
                                     + "\n可以把上面几条命令在电脑上手动跑一遍对照。");

@@ -160,7 +160,75 @@ public final class NavService extends AccessibilityService {
      * 只给「拯救副屏桌面」按钮和悬浮球启动自检用，`⌂` 不走这条路。
      */
     static String rescue(Context c, int displayId) {
-        return bringBack(c, displayId, true);
+        // 先把那条侧边栏的权限放回来，再拉桌面、再补输入事件。
+        // 车机副驾屏左边那条 `NavBarWindow` 是 copilotshowapp 用 SYSTEM_ALERT_WINDOW
+        // 叠的普通悬浮窗（ty=APPLICATION_OVERLAY），appops 一 deny 整条就没了、
+        // 也不影响它自己的界面 —— 所以救屏时顺手 allow 回去。
+        String navErr = restoreNavBar(c);
+        String err = bringBack(c, displayId, true);
+        if (err != null) {
+            return err;
+        }
+        return navErr == null ? null : "桌面已拉回，但侧边栏权限没放回来：\n" + navErr;
+    }
+
+    /** 副驾屏左侧那条 NavBarWindow 所在的包（就是副屏桌面自己）。 */
+    static final String NAVBAR_PKG = PASSENGER_PKG;
+    /** 那条侧边栏靠这个 appop 才画得出来。 */
+    static final String OP_OVERLAY = "SYSTEM_ALERT_WINDOW";
+
+    /**
+     * 把 copilotshowapp 的 `SYSTEM_ALERT_WINDOW` 权限强制恢复成 allow，
+     * 让副屏左侧那条悬浮侧栏重新出现；已 allow 时什么都不改。
+     */
+    static String restoreNavBar(Context c) {
+        if (c == null) {
+            return "拿不到 Context";
+        }
+        int user = -1;
+        for (int u : userCandidates()) {
+            if (userHasPkg(c, u)) {
+                user = u;
+                break;
+            }
+        }
+        String[] sets = user >= 0
+                ? new String[]{
+                        "appops set --user " + user + " " + NAVBAR_PKG + " " + OP_OVERLAY + " allow",
+                        "appops set " + NAVBAR_PKG + " " + OP_OVERLAY + " allow"}
+                : new String[]{"appops set " + NAVBAR_PKG + " " + OP_OVERLAY + " allow"};
+        String last = null;
+        for (String cmd : sets) {
+            LocalAdb.Result r = LocalAdb.shell(c, cmd);
+            if (!r.ok) {
+                last = "本机 adb 不通，先允许一次 USB 调试。\n命令：" + cmd;
+                continue;
+            }
+            String out = r.output == null ? "" : r.output.trim();
+            if (looksBad(out)) {
+                last = out + "\n命令：" + cmd;
+                continue;
+            }
+            // 回读确认真的变成 allow（这条命令本身成功也可能被 ROM 忽略）
+            if (opAllowed(c, user)) {
+                return null;
+            }
+            last = "命令成功，但回读 appops 仍是 deny。\n命令：" + cmd;
+        }
+        return last;
+    }
+
+    /** 回读 appops 里那条权限现在是不是 allow。 */
+    static boolean opAllowed(Context c, int user) {
+        String cmd = (user >= 0 ? "appops get --user " + user + " " : "appops get ")
+                + NAVBAR_PKG + " " + OP_OVERLAY;
+        LocalAdb.Result r = LocalAdb.shell(c, cmd);
+        if (!r.ok || r.output == null) {
+            return false;
+        }
+        String out = r.output.toLowerCase(java.util.Locale.ROOT);
+        return out.contains(OP_OVERLAY.toLowerCase(java.util.Locale.ROOT) + ": allow")
+                || out.contains("allow");
     }
 
     private static String bringBack(Context c, int displayId, boolean poke) {

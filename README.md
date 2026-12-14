@@ -242,20 +242,60 @@ input -d 3 tap 960 240           # 屏幕正中偏上，桌面上多半没有可
 
 ### 副屏被投黑了怎么救
 
-万一那块屏真的空了（一个焦点窗口都没有，连重启车机都回不来），两个入口都能救：
+万一那块屏真的空了（一个焦点窗口都没有，连重启车机都回不来），三个入口都能救：
 
 - **自动**：悬浮球起来 2.5 秒后看一眼副屏，`dumpsys window displays` 里那段
   **读得到但没有任何 `mCurrentFocus`** 才动手，走上面那套 `am start` 把桌面拉回来；
   读不到（adb 没通）就什么都不做，不会瞎拉
 - **手动**：悬浮球设置 →「5. 副屏桌面」→「拯救副屏桌面」，跑的是同一条路径，失败会把
-  adb 的原始输出贴在状态栏里
+  adb 的原始输出贴在状态栏里；单独一个「恢复侧边栏」只做下面那件事
+
+### 副屏左侧那条侧边栏不见了
+
+那条 `NavBarWindow` 不是系统栏，是 `com.leapmotor.copilotshowapp` 自己用
+`SYSTEM_ALERT_WINDOW` 叠的一个普通悬浮窗：
+
+```text
+Window{f338e41 NavBarWindow}: mDisplayId=3  package=com.leapmotor.copilotshowapp
+  mAttrs={(0,0)(160xfill) gr=END ... ty=APPLICATION_OVERLAY}  appop=SYSTEM_ALERT_WINDOW
+```
+
+所以 appops 一 deny，整条侧栏就没了，而且不影响那个应用自己的界面。恢复只要把权限放回 allow：
+
+```bash
+adb shell appops set --user 10 com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW allow   # 恢复
+adb shell appops set --user 10 com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW deny    # 关掉（立即生效）
+```
+
+1.29 起「拯救副屏桌面」会先做这一步再拉桌面、补输入事件；也可以点旁边的「恢复侧边栏」单独执行。
+`NavService.restoreNavBar()` 写完会回读 `appops get` 确认真的变成 `allow`，ROM 忽略这条命令时能看出来。；单独一个「恢复侧边栏」只做下面那件事
+
+### 副屏左侧那条侧边栏不见了
+
+那条 `NavBarWindow` 不是系统栏，是 `com.leapmotor.copilotshowapp` 自己用
+`SYSTEM_ALERT_WINDOW` 叠的一个普通悬浮窗：
+
+```text
+Window{f338e41 NavBarWindow}: mDisplayId=3  package=com.leapmotor.copilotshowapp
+  mAttrs={(0,0)(160xfill) gr=END ... ty=APPLICATION_OVERLAY}  appop=SYSTEM_ALERT_WINDOW
+```
+
+所以 appops 一 deny，整条侧栏就没了，而且不影响那个应用自己的界面。恢复只要把权限放回 allow：
+
+```bash
+adb shell appops set --user 10 com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW allow   # 恢复
+adb shell appops set --user 10 com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW deny    # 关掉（立即生效）
+```
+
+1.29 起「拯救副屏桌面」会先做这一步再拉桌面、补输入事件；也可以点旁边的「恢复侧边栏」单独执行。
+`NavService.restoreNavBar()` 写完会回读 `appops get` 确认真的变成 `allow`，ROM 忽略这条命令时能看出来。
 
 `NavService.topPackageOn()` 的返回值因此是三种含义：包名 = 有前台、
 空串 = 这块屏空着、`null` = adb 读不到。
 
 ### 副屏被投黑了怎么救
 
-万一那块屏真的空了（一个焦点窗口都没有，连重启车机都回不来），两个入口都能救：
+万一那块屏真的空了（一个焦点窗口都没有，连重启车机都回不来），三个入口都能救：
 
 - **自动**：悬浮球起来 2.5 秒后看一眼副屏，`dumpsys window displays` 里那段
   **读得到但没有任何 `mCurrentFocus`** 才动手，走上面那套 `am start` 把桌面拉回来；
@@ -476,6 +516,7 @@ build.sh
 | 1.26 | `⌂` 的 `am start` 按 user 10 / 0 逐个试，成功后补一次唤醒+轻点让屏真正画出来 |
 | 1.27 | 起之前先 `pm list packages --user` 确认装了，没装的 user 直接跳过 |
 | 1.28 | 唤醒+轻点只绑定「拯救副屏桌面」和启动自检，`⌂` 不再补输入事件 |
+| 1.29 | 拯救副屏时顺带把 copilotshowapp 的 `SYSTEM_ALERT_WINDOW` 放回 allow（恢复左侧侧栏），另加「恢复侧边栏」按钮 |
 
 ## 来源
 
