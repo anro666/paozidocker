@@ -186,6 +186,9 @@ public final class NavService extends AccessibilityService {
         // 命令成功、那块屏却什么都不显示。所以先试本进程所在的用户，再 10，最后 0。
         String last = null;
         for (int u : userCandidates()) {
+            if (!userHasPkg(c, u)) {
+                continue;
+            }
             String cmd = "am start --user " + u + " --display " + displayId
                     + " -a android.intent.action.MAIN"
                     + " -c android.intent.category.LAUNCHER -p " + PASSENGER_PKG;
@@ -197,6 +200,9 @@ public final class NavService extends AccessibilityService {
         String comp = launcherComponent(c);
         if (comp != null) {
             for (int u : userCandidates()) {
+                if (!userHasPkg(c, u)) {
+                    continue;
+                }
                 last = runStart(c, displayId, "am start --user " + u + " --display "
                         + displayId + " -n " + comp);
                 if (last == null) {
@@ -204,7 +210,31 @@ public final class NavService extends AccessibilityService {
                 }
             }
         }
+        if (last == null) {
+            return "那个包在自己这个用户下和 user 10 / 0 里都没装，没有能拉起来的副本。";
+        }
         return last;
+    }
+
+    /**
+     * 这个 user 下装没装 PASSENGER_PKG。只有明确读到「没装」才返回 false ——
+     * 命令本身不支持、输出读不懂时一律当作「装了」，免得把唯一能用的那条路也筛掉。
+     *
+     * <p>作用是不去别的用户下瞎起 Activity：给没装这个包的 user 发 `am start`
+     * 轻则报错、重则把整机切到那个用户，反而更糟。
+     */
+    private static boolean userHasPkg(Context c, int user) {
+        LocalAdb.Result r = LocalAdb.shell(c,
+                "pm list packages --user " + user + " " + PASSENGER_PKG);
+        if (!r.ok || r.output == null) {
+            return true;
+        }
+        String out = r.output.trim();
+        String low = out.toLowerCase(java.util.Locale.ROOT);
+        if (low.contains("unknown") || low.contains("error") || low.contains("exception")) {
+            return true;
+        }
+        return out.contains("package:" + PASSENGER_PKG);
     }
 
     /** 要试的 user id：自己所在的那个（最可能对）、10（车机副驾屏常用）、0。 */

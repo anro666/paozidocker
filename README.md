@@ -199,6 +199,26 @@ adb 不通时退回进程内启动，再不行只 toast 原因。包名换了就
 命令返回成功、那块屏照样全黑。现在的顺序是「本进程自己所在的用户 → 10 → 0」，
 `NavService.userCandidates()` 生成，`Process.myUid() / 100000` 就是自己那个 user。
 
+试之前先查这个 user 下装没装，没装就跳过（`userHasPkg()`）：
+
+```bash
+pm list packages --user 10 com.leapmotor.copilotshowapp
+```
+
+只认「明确读到 `package:com.leapmotor.copilotshowapp`」才去起；命令不支持或输出读不懂时
+一律当作装了，宁可多试一次也不误筛。这样在只有 user 0 的机器上，`--user 10` 根本不会被发出去 ——
+既不会白报错，也不会因为给别家用户起 Activity 把整机切过去。
+
+试之前先查这个 user 下装没装，没装就跳过（`userHasPkg()`）：
+
+```bash
+pm list packages --user 10 com.leapmotor.copilotshowapp
+```
+
+只认「明确读到 `package:com.leapmotor.copilotshowapp`」才去起；命令不支持或输出读不懂时
+一律当作装了，宁可多试一次也不误筛。这样在只有 user 0 的机器上，`--user 10` 根本不会被发出去 ——
+既不会白报错，也不会因为给别家用户起 Activity 把整机切过去。
+
 **命令成功但屏还是黑**（1.26 起）：这块屏要**收到一次输入事件**才会真正绘制，
 手动表现就是「把侧边栏点开、再点一下屏就好了」。所以 `am start` 之后前台没变的话，
 会补发一次唤醒 + 轻点，再回读一次前台：
@@ -444,6 +464,8 @@ build.sh
 | 1.24 | `⌂` 拉起桌面改多写法重试（包名 / user 0 / 组件名），并回读前台确认 |
 | 1.25 | 加「拯救副屏桌面」按钮；悬浮球启动时自动检测空屏并拉回桌面 |
 | 1.26 | `⌂` 的 `am start` 按 user 10 / 0 逐个试，成功后补一次唤醒+轻点让屏真正画出来 |
+| 1.27 | 起之前先 `pm list packages --user` 确认装了，没装的 user 直接跳过 |
+| 1.27 | 起之前先 `pm list packages --user` 确认装了，没装的 user 直接跳过 |
 
 ## 来源
 
