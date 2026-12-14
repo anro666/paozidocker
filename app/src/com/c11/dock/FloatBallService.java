@@ -675,12 +675,24 @@ public final class FloatBallService extends Service implements DockView.Callback
 
     @Override
     public void onHome() {
-        // 先把面板收掉，再去叫副屏自己的默认界面回来
+        // 先把面板收掉，再去叫副屏自己的默认界面回来。
+        // home 里要过 adb（投 HOME 键到那块屏），不能压在主线程上
         closePanel();
-        String err = NavService.home(this, displayId);
-        if (err != null) {
-            toast(err);
-        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String err = NavService.home(FloatBallService.this, displayId);
+                if (err == null || NavService.NOOP.equals(err)) {
+                    return;
+                }
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast(err);
+                    }
+                });
+            }
+        }, "nav-home").start();
     }
 
     // ---------------- 前台通知 ----------------

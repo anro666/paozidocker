@@ -191,10 +191,22 @@ public final class DockActivity extends Activity implements DockView.Callback {
 
     @Override
     public void onHome() {
-        String err = NavService.home(this, displayId);
-        if (err != null) {
-            toast(err);
-        }
+        // 副屏 HOME 要过 adb，放后台线程，别卡住界面
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String e = NavService.home(DockActivity.this, displayId);
+                if (e == null || NavService.NOOP.equals(e)) {
+                    return;
+                }
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        toast(e);
+                    }
+                });
+            }
+        }, "nav-home").start();
     }
 
     private void toast(String s) {

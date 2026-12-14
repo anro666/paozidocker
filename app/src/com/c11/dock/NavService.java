@@ -153,14 +153,35 @@ public final class NavService extends AccessibilityService {
             return s != null && s.performGlobalAction(GLOBAL_ACTION_HOME)
                     ? null : "主屏 HOME 失败，检查无障碍服务有没有开";
         }
+        // 副驾屏的「桌面」就是 copilotshowapp 自己。最正统的办法是把 HOME 键投到那块屏，
+        // 让系统把它拉回来（走的是「←」同一条 adb 通道）；有的屏没注册 home，
+        // 那就退一步直接 startActivity 把它的 launcher 打起来。
+        LocalAdb.Result r = LocalAdb.shell(c, "input -d " + displayId + " keyevent 3");
+        if (r.ok && !looksBad(r.output)) {
+            try {
+                Thread.sleep(350L);
+            } catch (InterruptedException ignored) {
+            }
+            if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
+                return null;
+            }
+        }
         if (launchPassengerHome(c, displayId)) {
             return null;
         }
         if (launchHomeIntent(c, displayId)) {
             return null;
         }
-        return "没找到副驾屏的默认界面（" + PASSENGER_PKG + " 没有可启动的 Activity），"
-                + "屏上也没法发 HOME。";
+        return "副驾屏的桌面没起来（" + PASSENGER_PKG + " 找不到可启动的 Activity），"
+                + "那块屏上也发不出 HOME。";
+    }
+
+    /** adb 输出里出现这些词就当这条命令没成。 */
+    private static boolean looksBad(String out) {
+        String s = out == null ? "" : out.toLowerCase(java.util.Locale.ROOT);
+        return s.contains("error") || s.contains("exception")
+                || s.contains("denial") || s.contains("unknown")
+                || s.contains("not found");
     }
 
     /** 拉起副驾屏自带应用：它就是那块屏的「桌面」，也是侧栏的宿主。 */
