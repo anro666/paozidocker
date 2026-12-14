@@ -57,7 +57,7 @@ public final class MainActivity extends Activity {
     private static final int TAB_DOCK = 0;
     private static final int TAB_BALL = 1;
     private static final int TAB_DONATE = 2;
-    private static final String[] TAB_LABELS = {"应用坞投屏设置", "悬浮球设置", "请作者吃根棒棒糖"};
+    private static final String[] TAB_LABELS = {"应用坞投屏设置", "悬浮球设置", "赞赏作者"};
     private int tabIndex = TAB_DOCK;   // 真正取值在 onCreate 里（字段初始化时 Activity 还没 attach，不能碰 Context）
     private LinearLayout[] pages;
     private TextView[] navButtons;
@@ -126,7 +126,7 @@ public final class MainActivity extends Activity {
         page.setBackgroundColor(Ui.BG);
         page.setPadding(Ui.dp(this, 22), Ui.dp(this, 16), Ui.dp(this, 22), Ui.dp(this, 12));
 
-        page.addView(Ui.title(this, "狍子异屏悬浮应用坞", 24));
+        page.addView(Ui.title(this, "狍子多屏应用坞", 24));
         TextView sub = Ui.text(this, "选一块屏，把应用坞投上去；坞里点图标就在那块屏打开。", 13, Ui.DIM);
         sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
         page.addView(sub);
@@ -284,47 +284,23 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 打赏页：两张收款码直接摆在页面上（比原来大一倍），不做点击放大。 */
+    /** 赞赏页：只有一张赞赏码，按原比例显示，不做点击放大。 */
     private View donateBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, 0, 0, 0);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(payCard(R.drawable.pay_alipay, "支付宝", 232, 316));
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gap.leftMargin = Ui.dp(this, 16);
-        row.addView(payCard(R.drawable.pay_wechat, "微信", 232, 316), gap);
-        box.addView(row);
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(R.drawable.reward);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        box.addView(iv, new LinearLayout.LayoutParams(Ui.dp(this, 300), Ui.dp(this, 300)));
 
         TextView note = Ui.text(this,
-                "纯自费写的，没收过一分钱。想支持一下就扫码，金额随缘；"
-                        + "不打赏也照样能用，功能一个不少。", 11, Ui.DIM);
+                "觉得好用就扫一下，金额随缘；不赞赏也照样能用，功能一个不少。", 11, Ui.DIM);
         note.setLineSpacing(Ui.dp(this, 3), 1f);
         note.setPadding(0, Ui.dp(this, 8), 0, 0);
         box.addView(note);
         return box;
-    }
-
-    /** 一张收款码 + 名字。图按原比例 FIT_CENTER，别把二维码拉变形。 */
-    private View payCard(int res, String label, int wDp, int hDp) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER);
-
-        ImageView iv = new ImageView(this);
-        iv.setImageResource(res);
-        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(this, wDp), Ui.dp(this, hDp)));
-
-        TextView tv = Ui.text(this, label, 13, Ui.FG);
-        tv.setGravity(Gravity.CENTER);
-        tv.setPadding(0, Ui.dp(this, 8), 0, 0);
-        card.addView(tv);
-        return card;
     }
 
     /** 第一栏：屏幕选择、投放、缩放、筛选、开机自启、侧栏、返回 / 主页键。 */
