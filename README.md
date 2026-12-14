@@ -329,7 +329,7 @@ AOSP `packages/apps/Launcher3` 的 `SecondaryDisplayLauncher`（Apache-2.0）是
 
 ### 关于「副屏悬浮球」那个第三方工具
 
-写悬浮球之前，我反编译看过一个同类闭源工具（`com.paopao.floatlauncher`，出自跑跑桌面作者，
+写悬浮球之前，我反编译看过一个同类闭源工具（`com.paopao.floatlauncher`，
 应用名「副屏悬浮球」1.3）。它没有 LICENSE、没有源码、`classes.dex` 里只有一个包名下的 30 个自写类，
 按著作权法默认「保留所有权利」——所以**本项目一行代码都没抄它**，只借它验证了两个事实：
 
