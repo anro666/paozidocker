@@ -300,17 +300,22 @@ public final class FloatBallService extends Service implements DockView.Callback
 
     /**
      * 面板背景的毛玻璃：Android 12 的跨窗口模糊（`FLAG_BLUR_BEHIND` + `setBlurBehindRadius`）。
-     * 系统把 `window_blur` 关掉了的话这个 flag 会被直接忽略 —— 不报错、不影响功能，
-     * 只是看起来是半透明纯色，所以调用方也不用检测，界面里只标「系统支持 / 不支持」。
+     *
+     * <p>这里**故意不用 {@link #blurSupported} 当开关**。它底层是
+     * `WindowManager.isCrossWindowBlurEnabled()`，Android 12 的实现由
+     * `CrossWindowBlurListeners` 异步订阅 `Settings.Global.WINDOW_BLUR_ENABLED` 得到，
+     * 进程刚起来、观察者还没回调时一律返回 {@code false}。拿它决定「加不加 flag」，
+     * 就会在服务刚重启时把一台好端端开着模糊的车机判成不支持，毛玻璃于是真的没了 ——
+     * 表现就是「改了个名字重装后模糊突然失效」。
+     *
+     * <p>所以无条件加 flag：系统真没开 `window_blur` 时这个 flag 会被静默忽略，
+     * 不会报错也不会影响功能，只是看起来像半透明纯色。
      */
     private void applyBlur(WindowManager.LayoutParams lp, boolean on) {
         if (!on || Build.VERSION.SDK_INT < 31) {
             return;
         }
         try {
-            if (!blurSupported(this)) {
-                return;
-            }
             lp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
             lp.setBlurBehindRadius(dp(22));
         } catch (Throwable ignored) {
@@ -318,10 +323,20 @@ public final class FloatBallService extends Service implements DockView.Callback
         }
     }
 
-    /** 这台机子开没开跨窗口模糊（主界面拿来显示状态）。 */
+    /**
+     * 这台机子开没开跨窗口模糊。**只用于界面文案**，不要拿它决定要不要加模糊 flag ——
+     * `CrossWindowBlurListeners` 是异步的，刚启动时会谎报 false。
+     * 因此这里优先同步读系统设置，读不到才退回那个异步接口。
+     */
     static boolean blurSupported(Context c) {
         if (Build.VERSION.SDK_INT < 31) {
             return false;
+        }
+        try {
+            return android.provider.Settings.Global.getInt(c.getContentResolver(),
+                    "window_blur_enabled", 0) == 1;
+        } catch (Throwable ignored) {
+            // 有的 ROM 把 key 藏了，退回官方接口
         }
         try {
             WindowManager w = (WindowManager) c.getSystemService(WINDOW_SERVICE);

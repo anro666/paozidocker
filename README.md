@@ -119,7 +119,11 @@ lp.setBlurBehindRadius(dp(22));
 ```
 
 只在系统开了 `window_blur` 时有效；ROM 关掉的话 flag 被**静默忽略**，看起来就是半透明纯色。
-主界面会标出「系统支持模糊 / 系统未开模糊」，也可手动切「纯色」。
+
+flag 是**恒定加上**的，不做「先探测再决定」：`WindowManager.isCrossWindowBlurEnabled()` 底层是
+`CrossWindowBlurListeners` 异步订阅系统设置，进程刚起来时一律返回 `false`，
+拿它当开关会在服务重启时把开着模糊的车机误判成不支持，毛玻璃就真的没了（1.19 修的正是这个）。
+主界面那行状态只是提示，读到「模糊据系统而定」也不代表不能用。
 
 ```bash
 adb shell settings get global window_blur_enabled    # 1 = 开
@@ -373,6 +377,7 @@ build.sh
 | 1.16 | `←` 改为注入 BACK 到副屏，不再误退主屏应用 |
 | 1.17 | adb 通道改长连接，授权弹窗降到一进程一次 |
 | 1.18 | 中文名改「狍子多屏应用坞」，产物文件名带版本号，文档精简 |
+| 1.19 | 修毛玻璃偶发失效：模糊 flag 不再受异步探测结果影响 |
 
 ## 来源
 

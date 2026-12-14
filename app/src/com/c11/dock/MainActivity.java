@@ -1043,7 +1043,8 @@ public final class MainActivity extends Activity {
                 applyPanelGlass(false);
             }
         }));
-        TextView st = Ui.text(this, supported ? "系统支持模糊" : "系统未开模糊", 11,
+        // 读的是系统设置本身（同步），不是异步那个接口，所以这行基本可信
+        TextView st = Ui.text(this, supported ? "系统已开模糊" : "系统未开模糊", 11,
                 supported ? Ui.DIM : 0xFFFFA726);
         LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1112,12 +1113,6 @@ public final class MainActivity extends Activity {
 
     private void applyPanelGlass(boolean glass) {
         Prefs.setPanelGlass(this, glass);
-        if (glass && !FloatBallService.blurSupported(this)) {
-            sPendingStatus = "面板背景已设为毛玻璃，但这台车机没开跨窗口模糊（window_blur），"
-                    + "实际会是半透明纯色。";
-            recreate();
-            return;
-        }
         if (FloatBallService.isRunning()) {
             try {
                 Intent i = new Intent(this, FloatBallService.class);
