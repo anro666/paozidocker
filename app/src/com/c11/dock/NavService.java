@@ -149,6 +149,21 @@ public final class NavService extends AccessibilityService {
      * 再试在目标屏上发一个 HOME intent。成功返回 null，失败返回原因。
      */
     static String home(Context c, int displayId) {
+        // 小房子（`⌂`）只负责「把桌面切到前台」，**不补输入事件** ——
+        // 给屏发键/点会打断用户手上的操作，正常切个桌面不该有这种副作用。
+        return bringBack(c, displayId, false);
+    }
+
+    /**
+     * 救屏专用：除了把桌面拉回来，还会补一次唤醒 + 轻点，让那块屏真正绘制出来。
+     * 车上实测过，`am start` 成功但屏还是黑的时候，手动点一下屏就好了 —— 这里就是把那一下自动化。
+     * 只给「拯救副屏桌面」按钮和悬浮球启动自检用，`⌂` 不走这条路。
+     */
+    static String rescue(Context c, int displayId) {
+        return bringBack(c, displayId, true);
+    }
+
+    private static String bringBack(Context c, int displayId, boolean poke) {
         if (c == null) {
             return "拿不到 Context";
         }
@@ -157,15 +172,15 @@ public final class NavService extends AccessibilityService {
             return s != null && s.performGlobalAction(GLOBAL_ACTION_HOME)
                     ? null : "主屏 HOME 失败，检查无障碍服务有没有开";
         }
-        // 已经停在副驾屏自己的桌面上，就不用再按了
-        if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
+        // 已经停在副驾屏自己的桌面上，就不用再按了（救屏时除外：屏可能黑着，得照样补一下）
+        if (!poke && PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
             return NOOP;
         }
         // 注意：**不能**给副屏发 HOME 键。这块屏没有注册 home activity，
         // keyevent 3 只会把当前任务清掉、没人接管，整块屏直接黑掉（1.22 踩过）。
         // 也不能用进程内 startActivity —— Android 10 起后台启动被拦，命令照发、界面不动。
         // 唯一可靠的：从 shell 把它的 launcher activity 直接拉到那块屏上，already-running 的 task 会被提起。
-        String err = startOnDisplay(c, displayId);
+        String err = startOnDisplay(c, displayId, poke);
         if (err == null) {
             return null;
         }
@@ -180,7 +195,7 @@ public final class NavService extends AccessibilityService {
     }
 
     /** 用 adb 把副驾屏桌面拉到 displayId 上；成功返回 null，全失败返回最后一次的原因。 */
-    private static String startOnDisplay(Context c, int displayId) {
+    private static String startOnDisplay(Context c, int displayId, boolean poke) {
         // user 要挨个试：副驾那块屏的 UI 多数跑在 user 10，`--user current` 在 shell 里
         // 指的是「当前前台用户」，开机后经常是 0，等于把桌面起在了另一个用户下，
         // 命令成功、那块屏却什么都不显示。所以先试本进程所在的用户，再 10，最后 0。
@@ -192,7 +207,7 @@ public final class NavService extends AccessibilityService {
             String cmd = "am start --user " + u + " --display " + displayId
                     + " -a android.intent.action.MAIN"
                     + " -c android.intent.category.LAUNCHER -p " + PASSENGER_PKG;
-            last = runStart(c, displayId, cmd);
+            last = runStart(c, displayId, cmd, poke);
             if (last == null) {
                 return null;
             }
@@ -204,7 +219,7 @@ public final class NavService extends AccessibilityService {
                     continue;
                 }
                 last = runStart(c, displayId, "am start --user " + u + " --display "
-                        + displayId + " -n " + comp);
+                        + displayId + " -n " + comp, poke);
                 if (last == null) {
                     return null;
                 }
@@ -255,7 +270,7 @@ public final class NavService extends AccessibilityService {
     }
 
     /** 跑一条 am start，成功（含「已把后台任务提到前面」）返回 null，否则返回原因。 */
-    private static String runStart(Context c, int displayId, String cmd) {
+    private static String runStart(Context c, int displayId, String cmd, boolean poke) {
         LocalAdb.Result r = LocalAdb.shell(c, cmd);
         if (!r.ok) {
             return "本机 adb 不通，先允许一次 USB 调试。\n命令：" + cmd;
@@ -272,12 +287,14 @@ public final class NavService extends AccessibilityService {
         if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
             return null;
         }
-        // 命令成功了但前台没变：这块屏常常要**收到一次输入事件**才真正画出画面
-        // （手动试出来的表现是「把侧边栏点开、再点一下屏就好了」）。补一次唤醒键 +
-        // 一次轻点，然后再回读一次前台。
-        wake(c, displayId);
-        if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
-            return null;
+        // 命令成功了但前台没变。救屏时才补输入事件 —— 这块屏常常要**收到一次输入事件**
+        // 才真正画出画面（手动表现是「把侧边栏点开、再点一下屏就好了」）。
+        // `⌂` 不走这里：正常切桌面不该往屏上发键和点。
+        if (poke) {
+            wake(c, displayId);
+            if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
+                return null;
+            }
         }
         return "命令发出去了，但那块屏的前台还不是 " + PASSENGER_PKG + "。\n"
                 + out + "\n命令：" + cmd;

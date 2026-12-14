@@ -134,7 +134,7 @@ public final class FloatBallService extends Service implements DockView.Callback
                     if (!"".equals(fg)) {
                         return;
                     }
-                    final String err = NavService.home(FloatBallService.this, displayId);
+                    final String err = NavService.rescue(FloatBallService.this, displayId);
                     if (err == null || NavService.NOOP.equals(err)) {
                         return;
                     }

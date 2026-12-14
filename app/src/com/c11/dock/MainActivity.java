@@ -1216,7 +1216,7 @@ public final class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final String err = NavService.home(MainActivity.this, d);
+                final String err = NavService.rescue(MainActivity.this, d);
                 main.post(new Runnable() {
                     @Override
                     public void run() {
