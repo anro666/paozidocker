@@ -286,7 +286,7 @@ C11_KEYSTORE=/path/to/my.keystore C11_KEYSTORE_PASS=****** bash build.sh
 ```
 app/AndroidManifest.xml
 app/res/drawable/ic_launcher.xml
-app/res/drawable-nodpi/ball.png  悬浮球图标（用户提供的插画，裁圆 256px，量化到 ~19KB）
+app/res/drawable-nodpi/ball.png  悬浮球图标（用户提供的像素头像，按脸部居中裁 108²，圆到 256px，~19KB）
 app/res/values/strings.xml        通知渠道名、无障碍服务说明
 app/res/xml/nav_service.xml       无障碍配置：不读窗口内容
 app/src/com/c11/dock/
