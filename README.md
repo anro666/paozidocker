@@ -56,7 +56,9 @@
 
 ## 安装
 
-1. 到 [Releases](https://github.com/anro666/paozidocker/releases) 下载最新 APK，文件名形如 `狍子多屏应用坞-1.18.apk`。
+1. 到 [Releases](https://github.com/anro666/paozidocker/releases) 下载最新 APK。本地构建产物名是
+   `狍子多屏应用坞-1.18.apk`；GitHub 的资产名只接受 ASCII，所以页面上显示中文名、实际下载到的文件叫
+   `paozidocker-1.18.apk`，是同一个包。
 2. 拷进车机（U 盘、车机文件管理器、手机传都行），点开安装。
 3. 装完**允许一次 USB 调试**：开发者选项 → USB 调试，插上线后勾「始终允许使用这台计算机进行调试」；
    只投放、只用坞可以先跳过。
@@ -319,7 +321,8 @@ adb shell am start --user 10 --display 3 -n com.c11.dock/.DockActivity    # 直�
 bash build.sh
 ```
 
-版本号在脚本顶部改一处（`VER_CODE` / `VER_NAME`），产物是 `狍子多屏应用坞-<版本>.apk`。
+版本号在脚本顶部改一处（`VER_CODE` / `VER_NAME`），产物是 `狍子多屏应用坞-<版本>.apk`
+（上传 Release 时资产名要换成 ASCII，见「安装」一节的说明）。
 依赖 JDK 11+ 与 build-tools 34 + platform 32（默认找 `../sdkbuild/android-14`、`android-12`，`SDK_DIR` 可覆盖）。
 
 签名密钥**不在仓库里**（`.gitignore` 已排除 `*.keystore`），首次构建自动生成一把。用自己的：
