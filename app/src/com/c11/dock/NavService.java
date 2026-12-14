@@ -179,22 +179,54 @@ public final class NavService extends AccessibilityService {
 
     /** 用 adb 把副驾屏桌面拉到 displayId 上；成功（或命令已发出）返回 null。 */
     private static String startOnDisplay(Context c, int displayId) {
-        String comp = launcherComponent(c);
-        if (comp == null) {
-            return "找不到 " + PASSENGER_PKG + " 的入口 Activity，"
-                    + "adb 通道也不通，没法把那块屏的桌面拉回来。";
+        // 三种写法依次试：不写类名只给包名（最省事，系统自己解析 launcher activity）→
+        // 换 user 再试（副驾屏 UI 有的在 user 10、有的在 0）→ 最后用解析到的组件名硬指。
+        String[] cmds = new String[]{
+                "am start --user current --display " + displayId
+                        + " -a android.intent.action.MAIN"
+                        + " -c android.intent.category.LAUNCHER -p " + PASSENGER_PKG,
+                "am start --user 0 --display " + displayId
+                        + " -a android.intent.action.MAIN"
+                        + " -c android.intent.category.LAUNCHER -p " + PASSENGER_PKG,
+        };
+        String last = null;
+        for (String cmd : cmds) {
+            last = runStart(c, displayId, cmd);
+            if (last == null) {
+                return null;
+            }
         }
-        String cmd = "am start --display " + displayId + " -n " + comp;
+        String comp = launcherComponent(c);
+        if (comp != null) {
+            last = runStart(c, displayId, "am start --user current --display "
+                    + displayId + " -n " + comp);
+            if (last == null) {
+                return null;
+            }
+        }
+        return last;
+    }
+
+    /** 跑一条 am start，成功（含「已把后台任务提到前面」）返回 null，否则返回原因。 */
+    private static String runStart(Context c, int displayId, String cmd) {
         LocalAdb.Result r = LocalAdb.shell(c, cmd);
-        if (!r.ok || looksBad(r.output)) {
-            return "副驾屏桌面没拉起来。\n" + (r.output == null ? "" : r.output.trim())
-                    + "\n命令：" + cmd;
+        if (!r.ok) {
+            return "本机 adb 不通，先允许一次 USB 调试。\n命令：" + cmd;
+        }
+        String out = r.output == null ? "" : r.output.trim();
+        boolean brought = out.toLowerCase(java.util.Locale.ROOT).contains("brought to the front");
+        if (!brought && looksBad(out)) {
+            return "副驾屏桌面没拉起来。\n" + out + "\n命令：" + cmd;
         }
         try {
             Thread.sleep(300L);
         } catch (InterruptedException ignored) {
         }
-        return null;
+        if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
+            return null;
+        }
+        return "命令发出去了，但那块屏的前台还不是 " + PASSENGER_PKG + "。\n"
+                + out + "\n命令：" + cmd;
     }
 
     /** 问系统要 copilotshowapp 的 launcher 组件名（`包/Activity`），拿到就缓存。 */
