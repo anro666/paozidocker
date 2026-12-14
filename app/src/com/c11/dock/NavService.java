@@ -17,8 +17,8 @@ import java.util.List;
 
 /**
  * 副屏没有系统导航栏，点开一个应用后用户没法「返回」。
- * 这里只借用无障碍服务的 performGlobalAction 发「返回」，别的一概不做：
- * 配置里 canRetrieveWindowContent=false，不读窗口内容、不听按键、不看输入。
+ * 「返回」走本机 adb 的 `input -d <屏> keyevent 4`（全局 BACK 只认主屏，见 {@link #back}），
+ * 「主页」是把那块屏自己的默认界面重新拉起来。服务本身不听按键、不读窗口内容。
  */
 public final class NavService extends AccessibilityService {
 
@@ -27,13 +27,111 @@ public final class NavService extends AccessibilityService {
 
     private static volatile NavService instance;
 
+    /** 副驾屏没有可退的东西（已经停在初始界面），调用方自己决定怎么办（比如把面板收掉）。 */
+    static final String NOOP = "\u0000noop";
+
     static boolean ready() {
         return instance != null;
     }
 
-    static boolean back() {
-        NavService s = instance;
-        return s != null && s.performGlobalAction(GLOBAL_ACTION_BACK);
+    /**
+     * 「返回」。要作用在**副驾屏**上，不能靠无障碍的全局动作。
+     *
+     * `performGlobalAction(GLOBAL_ACTION_BACK)` 底层是 sendDownUpKeyEvents()，只往
+     * display 0 注入 BACK 键；而车机上前台焦点一直在中控主屏，所以按下去退掉的是
+     * **主屏那个应用**，副驾屏的界面一动不动 —— 这就是「返回键返回了主屏应用」的原因，
+     * 不是偶发 bug，是这套 API 压根不认屏。
+     *
+     * 能指定屏幕的只有 shell 的 input 命令：`input -d <displayId> keyevent 4`，
+     * 后端 InputManager 会把键事件注入到那块屏的焦点窗口。本机 adb 通道
+     * （127.0.0.1:5555，就是隐藏侧栏用的那条）直接复用，shell 身份本来就有 INJECT_EVENTS。
+     *
+     * 成功返回 null；失败返回原因（宁可什么都不做，也不要把主屏应用退掉）。
+     */
+    static String back(Context c, int displayId) {
+        if (c == null) {
+            return "拿不到 Context";
+        }
+        if (displayId <= 0) {
+            NavService s = instance;
+            return s != null && s.performGlobalAction(GLOBAL_ACTION_BACK)
+                    ? null : "主屏返回失败，检查无障碍服务有没有开";
+        }
+        if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
+            // 副驾屏本来就停在它自己的初始界面，再退一次会把那块屏退成黑的
+            return NOOP;
+        }
+        String cmd = "input -d " + displayId + " keyevent 4";
+        LocalAdb.Result r = LocalAdb.shell(c, cmd);
+        if (r.ok) {
+            String out = r.output.toLowerCase(java.util.Locale.ROOT);
+            boolean bad = out.contains("error") || out.contains("exception")
+                    || out.contains("denial") || out.contains("unknown");
+            if (!bad) {
+                return null;
+            }
+            return "副驾屏没收到返回：" + r.output.trim() + "\n命令：" + cmd;
+        }
+        return "返回需要本机 adb 通道（和隐藏侧栏用的一样）。\n"
+                + r.output.trim() + "\n先在车机上允许一次 USB 调试，再试：\n"
+                + "adb shell " + cmd;
+    }
+
+    /**
+     * 读那块屏当前的前台包名。用来判断「副驾屏上是不是真有应用可以退」：
+     * `dumpsys window displays` 里每个 display 一段，段内有 mCurrentFocus / mFocusedApp。
+     * 解析不出来就返回 null，按「有应用」处理（该退就退）。
+     */
+    private static String topPackageOn(Context c, int displayId) {
+        LocalAdb.Result r = LocalAdb.shell(c, "dumpsys window displays");
+        if (!r.ok || TextUtils.isEmpty(r.output)) {
+            return null;
+        }
+        boolean in = false;
+        String focus = null;
+        final String head = "Display: mDisplayId=";
+        for (String raw : r.output.split("\n")) {
+            String s = raw.trim();
+            if (s.startsWith(head)) {
+                if (in) {
+                    break;   // 已经读完目标 display 那一段
+                }
+                // 只比数字，别用 startsWith("3") —— 那样 30 也算 3
+                int p = head.length();
+                int q = p;
+                while (q < s.length() && Character.isDigit(s.charAt(q))) {
+                    q++;
+                }
+                try {
+                    in = q > p && Integer.parseInt(s.substring(p, q)) == displayId;
+                } catch (NumberFormatException e) {
+                    in = false;
+                }
+                continue;
+            }
+            if (!in) {
+                continue;
+            }
+            if (s.startsWith("mCurrentFocus=")) {
+                focus = s;
+            } else if (focus == null && s.startsWith("mFocusedApp=")) {
+                focus = s;
+            }
+        }
+        if (focus == null) {
+            return null;
+        }
+        int a = focus.indexOf('{');
+        int b = focus.indexOf('}', a + 1);
+        if (a < 0 || b <= a) {
+            return null;
+        }
+        for (String tok : focus.substring(a + 1, b).trim().split("\\s+")) {
+            if (tok.contains("/")) {
+                return tok.substring(0, tok.indexOf('/'));
+            }
+        }
+        return null;
     }
 
     /**

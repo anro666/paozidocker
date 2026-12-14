@@ -613,9 +613,31 @@ public final class FloatBallService extends Service implements DockView.Callback
 
     @Override
     public void onBack() {
-        if (!NavService.back()) {
-            toast("「返回」要先去主界面第 8 节开启无障碍服务");
-        }
+        // 走 adb 把 BACK 注入到副屏，得开线程（socket + 命令都要等）
+        final Context ctx = getApplicationContext();
+        final int d = displayId;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String err = NavService.back(ctx, d);
+                if (NavService.NOOP.equals(err)) {
+                    // 副屏上本来就没应用可退，那就当「关掉面板」
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            closePanel();
+                        }
+                    });
+                } else if (err != null) {
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            toast(err);
+                        }
+                    });
+                }
+            }
+        }, "nav-back").start();
     }
 
     @Override

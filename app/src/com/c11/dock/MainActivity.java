@@ -487,11 +487,11 @@ public final class MainActivity extends Activity {
         col.addView(row5);
 
         TextView navNote = Ui.text(this,
-                "副屏没有系统导航栏，点开一个应用后没法返回。坞和面板顶部那两个「←」「⌂」"
-                        + "就是靠它发全局动作。这个服务只发这两个动作，不读屏幕内容、不听按键。\n"
-                        + "「⌂」不是发系统 HOME —— 无障碍的全局 HOME 只作用在主屏，副屏没有系统桌面，"
-                        + "按下去会露出一块全黑。所以「⌂」做的是把副驾屏自己的默认界面（"
-                        + NavService.PASSENGER_PKG + "）重新拉起来。",
+                "副屏没有系统导航栏，点开一个应用后没法返回。坞和面板顶部那两个「←」「⌂」负责这个。\n"
+                        + "「⌂」把副驾屏自己的默认界面（" + NavService.PASSENGER_PKG + "）重新拉起来 —— "
+                        + "不能发系统 HOME，无障碍的全局 HOME 只作用在主屏，副屏没有系统桌面，按下去会全黑。\n"
+                        + "「←」不走无障碍：全局 BACK 也只作用在主屏，按下去退掉的是主屏那个应用（1.15 之前的毛病）。"
+                        + "现在改用本机 adb 把 BACK 注入到副屏（input -d 屏号 keyevent 4），所以「←」只要求 adb 通道通。",
                 11, Ui.DIM);
         navNote.setLineSpacing(Ui.dp(this, 3), 1f);
         navNote.setPadding(0, Ui.dp(this, 6), 0, 0);
@@ -711,7 +711,7 @@ public final class MainActivity extends Activity {
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             status.setText("在无障碍列表里找到「副屏坞 · 返回/主页」并开启。\n"
-                    + "开完回来，坞和面板顶部的「←」「⌂」就能用了。");
+                    + "开完回来，「⌂」就能用了（「←」走的是 adb，不需要这个服务）。");
         } catch (Throwable t) {
             try {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -1462,7 +1462,7 @@ public final class MainActivity extends Activity {
                         refreshNavState();
                         if (fOk) {
                             status.setText("无障碍已开启（" + comp + "）。\n"
-                                    + "面板顶部的「←」「⌂」现在能用了。");
+                                    + "「⌂」现在能用了（「←」走的是 adb 通道）。");
                         } else if (fOut.length() > 0) {
                             status.setText("adb 开启无障碍失败：\n" + fOut
                                     + "\n最后一条：" + fCmd);
