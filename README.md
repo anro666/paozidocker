@@ -4,6 +4,7 @@
 ![minSdk 26](https://img.shields.io/badge/minSdk-26-blue)
 ![no root](https://img.shields.io/badge/root-not%20required-success)
 ![license MIT](https://img.shields.io/badge/license-MIT-black)
+[![release](https://img.shields.io/github/v/release/anro666/c11-dock?label=download%20apk)](https://github.com/anro666/c11-dock/releases/latest)
 
 给零跑 C11（24 款，Android 12 / SDK 32）用的**副屏应用坞**：把一块应用图标网格投到副驾屏（display 3），
 点图标就在副屏上打开那个应用。投放和启动应用全程 AOSP 公开 API，不需要 root、不需要电脑、不需要系统签名。
@@ -49,9 +50,12 @@ am start --user 10 --display 3 -n com.feiniu.music/com.feiniu.music.MainActivity
 
 ## 安装
 
+自行下载 APK 装到车机上：到 [Releases](https://github.com/anro666/c11-dock/releases) 下载最新的
+`c11-dock.apk`，拷进车机（U 盘、车机文件管理器、手机传都行），点开安装即可。
+
+装完如果车机应用列表里看不到它：
+
 ```bash
-adb install -r c11-dock.apk
-# 如果车机应用列表里看不到它：
 adb shell pm install-existing --user 10 com.c11.dock
 ```
 
