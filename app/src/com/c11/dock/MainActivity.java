@@ -37,6 +37,9 @@ public final class MainActivity extends Activity {
     /** 副屏右侧那条侧栏的宿主包（普通 APPLICATION_OVERLAY 窗口）。 */
     static final String BAR_PKG = "com.leapmotor.copilotshowapp";
 
+    /** 开源仓库地址，主界面顶部和打赏那一栏都会显示。 */
+    static final String REPO_URL = "https://github.com/anro666/paozidocker";
+
     private LinearLayout listBox;
     private TextView status;
     private TextView overlayState;
@@ -124,17 +127,29 @@ public final class MainActivity extends Activity {
                         + "「隐藏侧栏」只在 24 款 C11（8295）上实测过，其余车型未验证。",
                 11, Ui.DIM);
         models.setLineSpacing(Ui.dp(this, 3), 1f);
-        models.setPadding(0, 0, 0, Ui.dp(this, 14));
+        models.setPadding(0, 0, 0, Ui.dp(this, 8));
         root.addView(models);
+
+        TextView oss = Ui.text(this,
+                "本项目完全开源：https://github.com/anro666/paozidocker  欢迎各位提建议",
+                12, Ui.ACCENT);
+        oss.setPadding(0, 0, 0, Ui.dp(this, 12));
+        oss.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openRepo();
+            }
+        });
+        root.addView(oss);
 
         status = Ui.text(this, "", 13, Ui.FG);
         status.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         status.setBackgroundColor(0xFF161C24);
         root.addView(status, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(Ui.space(this, 14));
+        root.addView(Ui.space(this, 18));
 
-        // 首页分两栏：左栏是屏幕 / 坞本身，右栏只放悬浮球相关，互不混在一起
+        // 一栏一栏往下排：第一栏投屏设置，第二栏悬浮球设置，第三栏打赏
         LinearLayout colA = new LinearLayout(this);
         colA.setOrientation(LinearLayout.VERTICAL);
         LinearLayout colB = new LinearLayout(this);
@@ -142,49 +157,71 @@ public final class MainActivity extends Activity {
         buildDockColumn(colA);
         buildBallColumn(colB);
 
-        // 车机中控基本都是横屏，够宽就并排；窄屏自动改成上下排，免得挤成一团
-        boolean wide = getResources().getDisplayMetrics().widthPixels >= Ui.dp(this, 560);
-        if (wide) {
-            LinearLayout cols = new LinearLayout(this);
-            cols.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            alp.rightMargin = Ui.dp(this, 18);
-            cols.addView(colA, alp);
-            cols.addView(colB, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            root.addView(cols);
-        } else {
-            root.addView(colA);
-            root.addView(Ui.space(this, 18));
-            root.addView(colB);
-        }
-
-        root.addView(Ui.space(this, 20));
+        root.addView(colA);
+        root.addView(Ui.space(this, 24));
+        root.addView(colB);
+        root.addView(Ui.space(this, 24));
         root.addView(donateBox());
 
         return sc;
     }
 
-    /** 打赏入口：一个按钮，点开是支付宝 / 微信两张收款码。 */
+    /** 开源地址：有浏览器就直接开，没有就把地址复制到剪贴板并提示。 */
+    private void openRepo() {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(REPO_URL));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            try {
+                android.content.ClipboardManager cm =
+                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("repo", REPO_URL));
+                }
+                Toast.makeText(this, "这台车机没有浏览器，地址已复制：" + REPO_URL,
+                        Toast.LENGTH_LONG).show();
+            } catch (Throwable t2) {
+                Toast.makeText(this, REPO_URL, Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    /** 每一栏的标题 + 一条分隔线，一栏一栏看起来更清楚。 */
+    private void sectionHeader(LinearLayout col, String s) {
+        col.addView(Ui.text(this, s, 13, Ui.ACCENT));
+        View line = new View(this);
+        line.setBackgroundColor(0xFF232B36);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.5f)));
+        lp.topMargin = Ui.dp(this, 8);
+        col.addView(line, lp);
+        col.addView(Ui.space(this, 10));
+    }
+
+    /** 第三栏：打赏。两张收款码缩成小图直接摆在页面上，点一下才放大。 */
     private View donateBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(0, Ui.dp(this, 10), 0, 0);
+        box.setPadding(0, 0, 0, 0);
 
-        box.addView(Ui.button(this, "觉得好用？请我吃根棒棒糖", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showDonate();
-            }
-        }));
+        sectionHeader(box, "第三栏 · 请作者吃根棒棒糖");
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(payCard(R.drawable.pay_alipay, "支付宝", 116, 158));
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gap.leftMargin = Ui.dp(this, 16);
+        row.addView(payCard(R.drawable.pay_wechat, "微信", 116, 158), gap);
+        box.addView(row);
 
         TextView note = Ui.text(this,
                 "纯自费写的，没收过一分钱。想支持一下就扫码，金额随缘；"
-                        + "不打赏也照样能用，功能一个不少。", 11, Ui.DIM);
+                        + "不打赏也照样能用，功能一个不少。点小图可以放大看。", 11, Ui.DIM);
         note.setLineSpacing(Ui.dp(this, 3), 1f);
-        note.setPadding(0, Ui.dp(this, 6), 0, 0);
+        note.setPadding(0, Ui.dp(this, 8), 0, 0);
         box.addView(note);
         return box;
     }
@@ -203,11 +240,11 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        row.addView(payCard(R.drawable.pay_alipay, "支付宝"));
+        row.addView(payCard(R.drawable.pay_alipay, "支付宝", 220, 300));
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         gap.leftMargin = Ui.dp(this, 18);
-        row.addView(payCard(R.drawable.pay_wechat, "微信"), gap);
+        row.addView(payCard(R.drawable.pay_wechat, "微信", 220, 300), gap);
         box.addView(row);
 
         AlertDialog d = new AlertDialog.Builder(this)
@@ -222,8 +259,8 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 一张收款码 + 名字。图按原比例 FIT_CENTER，别把二维码拉变形。 */
-    private View payCard(int res, String label) {
+    /** 一张收款码 + 名字。图按原比例 FIT_CENTER，别把二维码拉变形；点一下放大。 */
+    private View payCard(int res, String label, int wDp, int hDp) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
@@ -231,7 +268,13 @@ public final class MainActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setImageResource(res);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(this, 220), Ui.dp(this, 300)));
+        card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(this, wDp), Ui.dp(this, hDp)));
+        iv.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showDonate();
+            }
+        });
 
         TextView tv = Ui.text(this, label, 13, Ui.FG);
         tv.setGravity(Gravity.CENTER);
@@ -242,8 +285,7 @@ public final class MainActivity extends Activity {
 
     /** 第一栏：屏幕选择、投放、缩放、筛选、开机自启、侧栏、返回 / 主页键。 */
     private void buildDockColumn(LinearLayout col) {
-        col.addView(Ui.text(this, "第一栏 · 应用坞", 12, Ui.ACCENT));
-        col.addView(Ui.space(this, 10));
+        sectionHeader(col, "第一栏 · 应用坞投屏设置");
 
         col.addView(Ui.text(this, "1. 目标屏幕", 13, Ui.DIM));
         listBox = new LinearLayout(this);
@@ -418,8 +460,7 @@ public final class MainActivity extends Activity {
 
     /** 第二栏：悬浮球的开关、大小、透明度、图标、历史、面板玻璃，全归这里。 */
     private void buildBallColumn(LinearLayout col) {
-        col.addView(Ui.text(this, "第二栏 · 悬浮球相关", 12, Ui.ACCENT));
-        col.addView(Ui.space(this, 10));
+        sectionHeader(col, "第二栏 · 悬浮球设置");
 
         col.addView(Ui.text(this, "1. 常驻开关", 13, Ui.DIM));
         LinearLayout row4 = new LinearLayout(this);
