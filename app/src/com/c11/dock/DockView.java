@@ -44,6 +44,14 @@ public final class DockView extends LinearLayout {
 
         default void onHome() {
         }
+
+        /** 悬浮球面板可以「全屏 / 缩小」，坞本身已经占满整块屏，就不显示这个键。 */
+        default boolean supportsFullscreen() {
+            return false;
+        }
+
+        default void onToggleFullscreen() {
+        }
     }
 
     public static final String[] FILTER_LABELS = {"仅第三方", "含自带", "全部"};
@@ -53,8 +61,13 @@ public final class DockView extends LinearLayout {
     private final TextView date;
     private final TextView footer;
     private final TextView filterBtn;
+    /** 全屏 / 缩小，只有悬浮球面板才有（坞本身就是全屏）。 */
+    private final TextView fullBtn;
     private final GridLayout grid;
     private final ScrollView scroll;
+    /** 白玻璃面板上要换成深色字，否则白底白字看不见。 */
+    private final int fg;
+    private final int dim;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final Runnable tick = new Runnable() {
@@ -66,10 +79,19 @@ public final class DockView extends LinearLayout {
     };
 
     public DockView(Context ctx, Callback cb) {
+        this(ctx, cb, false);
+    }
+
+    /**
+     * @param light true = 白玻璃（面板蒙版是白的），文字要跟着换成深色
+     */
+    public DockView(Context ctx, Callback cb, boolean light) {
         super(ctx);
         this.cb = cb;
+        fg = light ? 0xFF10161D : Ui.FG;
+        dim = light ? 0xFF59636F : Ui.DIM;
         setOrientation(VERTICAL);
-        setBackgroundColor(Ui.BG);
+        setBackgroundColor(light ? 0xFFF2F5F9 : Ui.BG);
 
         LinearLayout header = new LinearLayout(ctx);
         header.setOrientation(HORIZONTAL);
@@ -79,7 +101,8 @@ public final class DockView extends LinearLayout {
         LinearLayout clockBox = new LinearLayout(ctx);
         clockBox.setOrientation(VERTICAL);
         clock = Ui.title(ctx, "--:--", 26);
-        date = Ui.text(ctx, "", 12, Ui.DIM);
+        clock.setTextColor(fg);
+        date = Ui.text(ctx, "", 12, dim);
         clockBox.addView(clock);
         clockBox.addView(date);
         header.addView(clockBox);
@@ -95,6 +118,22 @@ public final class DockView extends LinearLayout {
                 }
             }
         }));
+
+        // 「后退」后面紧跟全屏 / 缩小
+        TextView fb = null;
+        if (cb != null && cb.supportsFullscreen()) {
+            fb = iconButton("全屏", 14, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (DockView.this.cb != null) {
+                        DockView.this.cb.onToggleFullscreen();
+                    }
+                }
+            });
+            header.addView(fb);
+        }
+        fullBtn = fb;
+
         header.addView(iconButton("⌂", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -143,9 +182,16 @@ public final class DockView extends LinearLayout {
         addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        footer = Ui.text(ctx, "", 11, Ui.DIM);
+        footer = Ui.text(ctx, "", 11, dim);
         footer.setPadding(Ui.dp(ctx, 28), Ui.dp(ctx, 2), Ui.dp(ctx, 18), Ui.dp(ctx, 8));
         addView(footer);
+    }
+
+    /** 全屏后这个键要变成「缩小」，点一下回到默认的半屏大小。 */
+    public void setFullscreen(boolean full) {
+        if (fullBtn != null) {
+            fullBtn.setText(full ? "缩小" : "全屏");
+        }
     }
 
     public static String filterText(int mode) {
@@ -162,7 +208,11 @@ public final class DockView extends LinearLayout {
     }
 
     private TextView iconButton(String glyph, View.OnClickListener l) {
-        TextView tv = Ui.text(getContext(), glyph, 17, Ui.FG);
+        return iconButton(glyph, 17, l);
+    }
+
+    private TextView iconButton(String glyph, float sizeSp, View.OnClickListener l) {
+        TextView tv = Ui.text(getContext(), glyph, sizeSp, fg);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(Ui.dp(getContext(), 10), Ui.dp(getContext(), 6),
                 Ui.dp(getContext(), 10), Ui.dp(getContext(), 6));
@@ -217,7 +267,7 @@ public final class DockView extends LinearLayout {
         grid.setColumnCount(cols);
 
         if (apps == null || apps.isEmpty()) {
-            TextView empty = Ui.text(getContext(), "没读到可启动的应用", 14, Ui.DIM);
+            TextView empty = Ui.text(getContext(), "没读到可启动的应用", 14, dim);
             empty.setPadding(Ui.dp(getContext(), 20), Ui.dp(getContext(), 30),
                     Ui.dp(getContext(), 20), 0);
             grid.addView(empty);
@@ -269,7 +319,7 @@ public final class DockView extends LinearLayout {
         }
         box.addView(iconBox, new LinearLayout.LayoutParams(Ui.dp(ctx, 66), Ui.dp(ctx, 60)));
 
-        TextView tv = Ui.text(ctx, e.label, 13, e.fromSystem ? 0xFFC6D2DF : Ui.FG);
+        TextView tv = Ui.text(ctx, e.label, 13, e.fromSystem ? (fg == Ui.FG ? 0xFFC6D2DF : 0xFF3D4956) : fg);
         tv.setGravity(Gravity.CENTER);
         tv.setMaxLines(1);
         tv.setEllipsize(TextUtils.TruncateAt.END);

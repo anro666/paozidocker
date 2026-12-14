@@ -64,6 +64,13 @@ public final class FloatBallService extends Service implements DockView.Callback
     private DockView dockView;
     /** 面板建的时候用的毛玻璃设置，改过就要重建窗口（flag 不能事后改）。 */
     private boolean panelGlassOn;
+    /** 面板当前是不是白玻璃（染色只换蒙版，模糊不变）。 */
+    private boolean panelLight;
+    /** 面板是否全屏；全屏只改宽高，窗口 flag 不动，所以毛玻璃一直在。 */
+    private boolean panelFull;
+    /** 默认（半屏）尺寸，缩小的时候用这两回来。 */
+    private int compactW;
+    private int compactH;
     private boolean loading;
 
     static boolean isRunning() {
@@ -336,9 +343,13 @@ public final class FloatBallService extends Service implements DockView.Callback
             ballLp.alpha = Prefs.ballAlpha(this) / 100f;
             dressBall(ball, size);
             loadIcon(size);
-            // 毛玻璃是窗口 flag，改不了只能重建；大小/透明度变了不用动面板
-            if (panel != null && panelGlassOn != Prefs.panelGlass(this)) {
-                closePanel();
+            // 毛玻璃是窗口 flag，改不了只能重建；染色换了字的深浅也要跟着换，所以也重建
+            if (panel != null) {
+                boolean glass = Prefs.panelGlass(this);
+                boolean light = Prefs.panelTint(this) == Prefs.TINT_WHITE;
+                if (panelGlassOn != glass || light != panelLight) {
+                    closePanel();
+                }
             }
             // 放大后如果有一半跑到屏外，就把它拽回来
             if (display != null) {
@@ -422,19 +433,17 @@ public final class FloatBallService extends Service implements DockView.Callback
         try {
             DisplayMetrics dm = new DisplayMetrics();
             display.getRealMetrics(dm);
-            int w = Math.max(dp(380), dm.widthPixels / 2);
-            int h = Math.max(dp(320), dm.heightPixels - dp(32));
+            compactW = Math.max(dp(380), dm.widthPixels / 2);
+            compactH = Math.max(dp(320), dm.heightPixels - dp(32));
+            panelFull = false;
 
             panel = new FrameLayout(displayCtx);
             panel.setPadding(dp(10), dp(10), dp(10), dp(10));
 
             final boolean glass = Prefs.panelGlass(this);
-            dockView = new DockView(displayCtx, this);
-            GradientDrawable bg = new GradientDrawable();
-            // 毛玻璃时留 22% 透明让底下的模糊透上来；不支持就退回近乎实心，字才认得清
-            bg.setColor(glass ? 0xB80B0E12 : Ui.BG);
-            bg.setCornerRadius(dp(18));
-            dockView.setBackground(bg);
+            panelLight = Prefs.panelTint(this) == Prefs.TINT_WHITE;
+            dockView = new DockView(displayCtx, this, panelLight);
+            dockView.setBackground(panelBg(glass, panelLight, false));
             dockView.setClipToOutline(true);
             dockView.setFilterMode(Prefs.filterMode(this));
             dockView.setFooter("display " + displayId + "  ·  读取应用列表…");
@@ -442,7 +451,7 @@ public final class FloatBallService extends Service implements DockView.Callback
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
             panelLp = new WindowManager.LayoutParams(
-                    w, h,
+                    compactW, compactH,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -460,6 +469,49 @@ public final class FloatBallService extends Service implements DockView.Callback
         }
     }
 
+    /**
+     * 面板底：毛玻璃时只铺一层半透明蒙版，模糊由窗口的 FLAG_BLUR_BEHIND 负责，
+     * 黑 / 白只是这层蒙版的颜色；纯色模式才是不透明的底。
+     */
+    private GradientDrawable panelBg(boolean glass, boolean light, boolean full) {
+        GradientDrawable bg = new GradientDrawable();
+        if (glass) {
+            // 黑玻璃 72% / 白玻璃 72%，留出透明度让下面的模糊透上来
+            bg.setColor(light ? 0xB8EFF3F8 : 0xB80B0E12);
+        } else {
+            bg.setColor(light ? 0xFFF2F5F9 : Ui.BG);
+        }
+        bg.setCornerRadius(full ? 0 : dp(18));
+        return bg;
+    }
+
+    /**
+     * 全屏 / 缩小。只改窗口的宽高和面板内边距，不动 flags ——
+     * 所以 FLAG_BLUR_BEHIND 一直在，全屏后仍然是毛玻璃。
+     */
+    private void setPanelFull(boolean full) {
+        if (panel == null || panelLp == null || wm == null) {
+            return;
+        }
+        try {
+            DisplayMetrics dm = new DisplayMetrics();
+            display.getRealMetrics(dm);
+            panelLp.width = full ? dm.widthPixels : compactW;
+            panelLp.height = full ? dm.heightPixels : compactH;
+            panelLp.gravity = Gravity.CENTER;
+            int pad = full ? 0 : dp(10);
+            panel.setPadding(pad, pad, pad, pad);
+            if (dockView != null) {
+                dockView.setBackground(panelBg(Prefs.panelGlass(this), panelLight, full));
+                dockView.setClipToOutline(!full);
+                dockView.setFullscreen(full);
+            }
+            panelFull = full;
+            wm.updateViewLayout(panel, panelLp);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void closePanel() {
         if (panel != null && wm != null) {
             try {
@@ -469,6 +521,7 @@ public final class FloatBallService extends Service implements DockView.Callback
         }
         panel = null;
         dockView = null;
+        panelFull = false;
     }
 
     private void loadApps() {
@@ -542,6 +595,16 @@ public final class FloatBallService extends Service implements DockView.Callback
             dockView.setFilterMode(next);
             loadApps();
         }
+    }
+
+    @Override
+    public boolean supportsFullscreen() {
+        return true;
+    }
+
+    @Override
+    public void onToggleFullscreen() {
+        setPanelFull(!panelFull);
     }
 
     @Override

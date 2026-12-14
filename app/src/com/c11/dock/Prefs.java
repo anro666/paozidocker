@@ -124,4 +124,18 @@ public final class Prefs {
     public static void setPanelGlass(Context c, boolean v) {
         sp(c).edit().putBoolean("panel_glass", v).apply();
     }
+
+    /** 玻璃染色：黑玻璃。 */
+    public static final int TINT_BLACK = 0;
+    /** 玻璃染色：白玻璃。染色只改那层半透明蒙版，模糊照旧。 */
+    public static final int TINT_WHITE = 1;
+
+    public static int panelTint(Context c) {
+        int v = sp(c).getInt("panel_tint", TINT_BLACK);
+        return v == TINT_WHITE ? TINT_WHITE : TINT_BLACK;
+    }
+
+    public static void setPanelTint(Context c, int v) {
+        sp(c).edit().putInt("panel_tint", v == TINT_WHITE ? TINT_WHITE : TINT_BLACK).apply();
+    }
 }

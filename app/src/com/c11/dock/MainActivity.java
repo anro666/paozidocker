@@ -2,6 +2,7 @@ package com.c11.dock;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
+import android.app.AlertDialog;
 import android.app.AppOpsManager;
 import android.app.Presentation;
 import android.content.Context;
@@ -133,23 +134,134 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(Ui.space(this, 14));
 
-        root.addView(Ui.text(this, "1. 目标屏幕", 13, Ui.DIM));
+        // 首页分两栏：左栏是屏幕 / 坞本身，右栏只放悬浮球相关，互不混在一起
+        LinearLayout colA = new LinearLayout(this);
+        colA.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout colB = new LinearLayout(this);
+        colB.setOrientation(LinearLayout.VERTICAL);
+        buildDockColumn(colA);
+        buildBallColumn(colB);
+
+        // 车机中控基本都是横屏，够宽就并排；窄屏自动改成上下排，免得挤成一团
+        boolean wide = getResources().getDisplayMetrics().widthPixels >= Ui.dp(this, 560);
+        if (wide) {
+            LinearLayout cols = new LinearLayout(this);
+            cols.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            alp.rightMargin = Ui.dp(this, 18);
+            cols.addView(colA, alp);
+            cols.addView(colB, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            root.addView(cols);
+        } else {
+            root.addView(colA);
+            root.addView(Ui.space(this, 18));
+            root.addView(colB);
+        }
+
+        root.addView(Ui.space(this, 20));
+        root.addView(donateBox());
+
+        return sc;
+    }
+
+    /** 打赏入口：一个按钮，点开是支付宝 / 微信两张收款码。 */
+    private View donateBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(0, Ui.dp(this, 10), 0, 0);
+
+        box.addView(Ui.button(this, "觉得好用？请我吃根棒棒糖", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showDonate();
+            }
+        }));
+
+        TextView note = Ui.text(this,
+                "纯自费写的，没收过一分钱。想支持一下就扫码，金额随缘；"
+                        + "不打赏也照样能用，功能一个不少。", 11, Ui.DIM);
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        note.setPadding(0, Ui.dp(this, 6), 0, 0);
+        box.addView(note);
+        return box;
+    }
+
+    private void showDonate() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 8));
+        box.setBackgroundColor(0xFF0B0E12);
+
+        box.addView(Ui.title(this, "请我吃根棒棒糖", 18));
+        TextView sub = Ui.text(this, "支付宝 / 微信随你，扫码随意，金额随缘。", 12, Ui.DIM);
+        sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
+        box.addView(sub);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.addView(payCard(R.drawable.pay_alipay, "支付宝"));
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gap.leftMargin = Ui.dp(this, 18);
+        row.addView(payCard(R.drawable.pay_wechat, "微信"), gap);
+        box.addView(row);
+
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setView(box)
+                .setPositiveButton("关闭", null)
+                .create();
+        d.show();
+        try {
+            d.getWindow().setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(0xFF0B0E12));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 一张收款码 + 名字。图按原比例 FIT_CENTER，别把二维码拉变形。 */
+    private View payCard(int res, String label) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(res);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(this, 220), Ui.dp(this, 300)));
+
+        TextView tv = Ui.text(this, label, 13, Ui.FG);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(0, Ui.dp(this, 8), 0, 0);
+        card.addView(tv);
+        return card;
+    }
+
+    /** 第一栏：屏幕选择、投放、缩放、筛选、开机自启、侧栏、返回 / 主页键。 */
+    private void buildDockColumn(LinearLayout col) {
+        col.addView(Ui.text(this, "第一栏 · 应用坞", 12, Ui.ACCENT));
+        col.addView(Ui.space(this, 10));
+
+        col.addView(Ui.text(this, "1. 目标屏幕", 13, Ui.DIM));
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(listBox);
-        root.addView(Ui.space(this, 14));
+        col.addView(listBox);
+        col.addView(Ui.space(this, 14));
 
-        root.addView(Ui.text(this, "2. 投放", 13, Ui.DIM));
+        col.addView(Ui.text(this, "2. 投放", 13, Ui.DIM));
         LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 64));
         pillLp.topMargin = Ui.dp(this, 12);
-        root.addView(Ui.pillButton(this, "投到所选屏", 64, 18, new View.OnClickListener() {
+        col.addView(Ui.pillButton(this, "投到所选屏", 64, 18, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 sendDock();
             }
         }), pillLp);
-        root.addView(Ui.space(this, 8));
+        col.addView(Ui.space(this, 8));
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
@@ -166,19 +278,19 @@ public final class MainActivity extends Activity {
                 closeDock();
             }
         }));
-        root.addView(row1);
-        root.addView(Ui.space(this, 16));
+        col.addView(row1);
+        col.addView(Ui.space(this, 16));
 
-        root.addView(Ui.text(this, "3. 主界面缩放", 13, Ui.DIM));
-        root.addView(scaleRow(false, Prefs.scale(this)));
-        root.addView(Ui.space(this, 14));
+        col.addView(Ui.text(this, "3. 主界面缩放", 13, Ui.DIM));
+        col.addView(scaleRow(false, Prefs.scale(this)));
+        col.addView(Ui.space(this, 14));
 
-        root.addView(Ui.text(this, "4. 副屏坞缩放", 13, Ui.DIM));
-        root.addView(scaleRow(true, Prefs.dockScale(this)));
-        root.addView(Ui.space(this, 14));
+        col.addView(Ui.text(this, "4. 副屏坞缩放", 13, Ui.DIM));
+        col.addView(scaleRow(true, Prefs.dockScale(this)));
+        col.addView(Ui.space(this, 14));
 
-        root.addView(Ui.text(this, "5. 应用列表筛选", 13, Ui.DIM));
-        root.addView(filterRow(Prefs.filterMode(this)));
+        col.addView(Ui.text(this, "5. 应用列表筛选", 13, Ui.DIM));
+        col.addView(filterRow(Prefs.filterMode(this)));
         TextView filterNote = Ui.text(this,
                 "「仅第三方」只列你自己装的；「含自带」再放回分区里的非厂商应用"
                         + "（QQ音乐、哔哩哔哩这种 tencent/bili 包名的，装在哪个分区都会出来）；"
@@ -186,10 +298,10 @@ public final class MainActivity extends Activity {
                 11, Ui.DIM);
         filterNote.setLineSpacing(Ui.dp(this, 3), 1f);
         filterNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        root.addView(filterNote);
-        root.addView(Ui.space(this, 16));
+        col.addView(filterNote);
+        col.addView(Ui.space(this, 16));
 
-        root.addView(Ui.text(this, "6. 开机自动投放", 13, Ui.DIM));
+        col.addView(Ui.text(this, "6. 开机自动投放", 13, Ui.DIM));
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setGravity(Gravity.CENTER_VERTICAL);
@@ -221,10 +333,10 @@ public final class MainActivity extends Activity {
                 openOverlaySettings();
             }
         }));
-        root.addView(row2);
-        root.addView(Ui.space(this, 16));
+        col.addView(row2);
+        col.addView(Ui.space(this, 16));
 
-        root.addView(Ui.text(this, "7. 副屏右侧侧栏", 13, Ui.DIM));
+        col.addView(Ui.text(this, "7. 副屏右侧侧栏", 13, Ui.DIM));
         LinearLayout row3 = new LinearLayout(this);
         row3.setOrientation(LinearLayout.HORIZONTAL);
         row3.setGravity(Gravity.CENTER_VERTICAL);
@@ -246,7 +358,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.leftMargin = Ui.dp(this, 12);
         row3.addView(barState, blp);
-        root.addView(row3);
+        col.addView(row3);
 
         TextView barNote = Ui.text(this,
                 "点一下就行：App 自己连本机 adb（127.0.0.1:5555）执行 appops，不用 root、不用电脑。"
@@ -257,10 +369,59 @@ public final class MainActivity extends Activity {
                 11, Ui.DIM);
         barNote.setLineSpacing(Ui.dp(this, 3), 1f);
         barNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        root.addView(barNote);
-        root.addView(Ui.space(this, 16));
+        col.addView(barNote);
+        col.addView(Ui.space(this, 16));
 
-        root.addView(Ui.text(this, "8. 副屏常驻悬浮球", 13, Ui.DIM));
+        col.addView(Ui.text(this, "8. 返回 / 主页键", 13, Ui.DIM));
+        LinearLayout row5 = new LinearLayout(this);
+        row5.setOrientation(LinearLayout.HORIZONTAL);
+        row5.setGravity(Gravity.CENTER_VERTICAL);
+        row5.setPadding(0, Ui.dp(this, 6), 0, 0);
+        row5.addView(Ui.button(this, "去开启无障碍", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openNavSettings();
+            }
+        }));
+        navState = Ui.text(this, "", 12, Ui.DIM);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.leftMargin = Ui.dp(this, 12);
+        row5.addView(navState, nlp);
+        col.addView(row5);
+
+        TextView navNote = Ui.text(this,
+                "副屏没有系统导航栏，点开一个应用后没法返回。坞和面板顶部那两个「←」「⌂」"
+                        + "就是靠它发全局动作。这个服务只发这两个动作，不读屏幕内容、不听按键。\n"
+                        + "「⌂」不是发系统 HOME —— 无障碍的全局 HOME 只作用在主屏，副屏没有系统桌面，"
+                        + "按下去会露出一块全黑。所以「⌂」做的是把副驾屏自己的默认界面（"
+                        + NavService.PASSENGER_PKG + "）重新拉起来。",
+                11, Ui.DIM);
+        navNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        navNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        col.addView(navNote);
+        col.addView(Ui.space(this, 16));
+
+        TextView note = Ui.text(this,
+                "说明\n"
+                        + "· 坞是普通 Activity，靠 setLaunchDisplayId 投到副屏；点图标把目标应用投到同一块屏，"
+                        + "全程 AOSP 公开 API，不需要 root / 系统签名。\n"
+                        + "· 关掉坞，副屏会回到底下原来那个界面。\n"
+                        + "· 副屏右侧那条侧栏属于 " + BAR_PKG + "（普通 APPLICATION_OVERLAY 窗口），"
+                        + "用上面第 7 节的 appops 关掉。"
+                        + "万一哪天又冒出来，点一次「隐藏侧栏」即可。\n"
+                        + "· adb 通道只用在本机回环，不开端口、不连外网；密钥存在应用私有目录里。",
+                11, Ui.DIM);
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        col.addView(note);
+    }
+
+    /** 第二栏：悬浮球的开关、大小、透明度、图标、历史、面板玻璃，全归这里。 */
+    private void buildBallColumn(LinearLayout col) {
+        col.addView(Ui.text(this, "第二栏 · 悬浮球相关", 12, Ui.ACCENT));
+        col.addView(Ui.space(this, 10));
+
+        col.addView(Ui.text(this, "1. 常驻开关", 13, Ui.DIM));
         LinearLayout row4 = new LinearLayout(this);
         row4.setOrientation(LinearLayout.HORIZONTAL);
         row4.setGravity(Gravity.CENTER_VERTICAL);
@@ -282,70 +443,37 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         flp.leftMargin = Ui.dp(this, 12);
         row4.addView(floatState, flp);
-        root.addView(row4);
+        col.addView(row4);
+        col.addView(Ui.space(this, 12));
 
-        root.addView(ballLookRow("大小", new int[]{96, 128, 160, 200}, Prefs.ballSize(this), true));
-        root.addView(ballLookRow("透明", new int[]{100, 85, 70, 50}, Prefs.ballAlpha(this), false));
-        root.addView(ballIconRow());
-        root.addView(ballHistoryRow());
-        root.addView(panelBgRow());
+        col.addView(Ui.text(this, "2. 外观", 13, Ui.DIM));
+        col.addView(ballLookRow("大小", new int[]{96, 128, 160, 200}, Prefs.ballSize(this), true));
+        col.addView(ballLookRow("透明", new int[]{100, 85, 70, 50}, Prefs.ballAlpha(this), false));
+        col.addView(Ui.space(this, 12));
+
+        col.addView(Ui.text(this, "3. 图标", 13, Ui.DIM));
+        col.addView(ballIconRow());
+        col.addView(ballHistoryRow());
+        col.addView(Ui.space(this, 12));
+
+        col.addView(Ui.text(this, "4. 应用面板", 13, Ui.DIM));
+        col.addView(panelBgRow());
+        col.addView(panelTintRow());
 
         TextView floatNote = Ui.text(this,
                 "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
-                        + "拖到哪儿就记在哪儿；上面两行改它的大小和透明度，点完立刻生效、位置不丢。"
+                        + "拖到哪儿就记在哪儿；上面改大小和透明度，点完立刻生效、位置不丢。\n"
+                        + "面板顶部的「全屏」会把面板铺满整块副屏，同一个键随即变成「缩小」，点一下回到默认半屏；"
+                        + "全屏前后都是同一块毛玻璃窗口，模糊不会掉。\n"
+                        + "「毛玻璃 / 纯色」决定要不要模糊身后的应用；玻璃颜色里的「黑 / 白」只是给这块玻璃染色，"
+                        + "选的还是毛玻璃，模糊照旧，不会变成一块实心色板。\n"
                         + "「图标」那行可以换成你自己的图片：选完会进圆形取景，拖动、缩放决定露出哪块；"
-                        + "换过的图都留在下面，点一下就切回去。"
+                        + "换过的图都留在下面，点一下就切回去。\n"
                         + "代价是 overlay 抢不到焦点，面板里不能打字——要输入的时候还是用 Activity 坞。",
                 11, Ui.DIM);
         floatNote.setLineSpacing(Ui.dp(this, 3), 1f);
         floatNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        root.addView(floatNote);
-        root.addView(Ui.space(this, 16));
-
-        root.addView(Ui.text(this, "9. 返回 / 主页键", 13, Ui.DIM));
-        LinearLayout row5 = new LinearLayout(this);
-        row5.setOrientation(LinearLayout.HORIZONTAL);
-        row5.setGravity(Gravity.CENTER_VERTICAL);
-        row5.setPadding(0, Ui.dp(this, 6), 0, 0);
-        row5.addView(Ui.button(this, "去开启无障碍", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openNavSettings();
-            }
-        }));
-        navState = Ui.text(this, "", 12, Ui.DIM);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.leftMargin = Ui.dp(this, 12);
-        row5.addView(navState, nlp);
-        root.addView(row5);
-
-        TextView navNote = Ui.text(this,
-                "副屏没有系统导航栏，点开一个应用后没法返回。坞和面板顶部那两个「←」「⌂」"
-                        + "就是靠它发全局动作。这个服务只发这两个动作，不读屏幕内容、不听按键。\n"
-                        + "「⌂」不是发系统 HOME —— 无障碍的全局 HOME 只作用在主屏，副屏没有系统桌面，"
-                        + "按下去会露出一块全黑。所以「⌂」做的是把副驾屏自己的默认界面（"
-                        + NavService.PASSENGER_PKG + "）重新拉起来。",
-                11, Ui.DIM);
-        navNote.setLineSpacing(Ui.dp(this, 3), 1f);
-        navNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        root.addView(navNote);
-        root.addView(Ui.space(this, 16));
-
-        TextView note = Ui.text(this,
-                "说明\n"
-                        + "· 坞是普通 Activity，靠 setLaunchDisplayId 投到副屏；点图标把目标应用投到同一块屏，"
-                        + "全程 AOSP 公开 API，不需要 root / 系统签名。\n"
-                        + "· 关掉坞，副屏会回到底下原来那个界面。\n"
-                        + "· 副屏右侧那条侧栏属于 " + BAR_PKG + "（普通 APPLICATION_OVERLAY 窗口），"
-                        + "用上面第 7 节的 appops 关掉。"
-                        + "万一哪天又冒出来，点一次「隐藏侧栏」即可。\n"
-                        + "· adb 通道只用在本机回环，不开端口、不连外网；密钥存在应用私有目录里。",
-                11, Ui.DIM);
-        note.setLineSpacing(Ui.dp(this, 3), 1f);
-        root.addView(note);
-
-        return sc;
+        col.addView(floatNote);
     }
 
     private void refreshDisplays() {
@@ -852,6 +980,64 @@ public final class MainActivity extends Activity {
         stlp.leftMargin = Ui.dp(this, 10);
         row.addView(st, stlp);
         return row;
+    }
+
+    /**
+     * 玻璃染色：黑玻璃 / 白玻璃。
+     * 注意这不是「纯色」——换的只是贴在毛玻璃上那层半透明蒙版的颜色，
+     * 窗口的 FLAG_BLUR_BEHIND 不动，身后的应用照样是模糊的。
+     */
+    private View panelTintRow() {
+        final int tint = Prefs.panelTint(this);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 8), 0, 0);
+        row.addView(Ui.text(this, "玻璃色", 11, Ui.DIM), new LinearLayout.LayoutParams(
+                Ui.dp(this, 38), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView black = Ui.chip(this, "黑玻璃", tint == Prefs.TINT_BLACK,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        applyPanelTint(Prefs.TINT_BLACK);
+                    }
+                });
+        LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp2.rightMargin = Ui.dp(this, 10);
+        row.addView(black, blp2);
+
+        row.addView(Ui.chip(this, "白玻璃", tint == Prefs.TINT_WHITE,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        applyPanelTint(Prefs.TINT_WHITE);
+                    }
+                }));
+
+        TextView st = Ui.text(this, "只是染色，模糊照旧", 11, Ui.DIM);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stlp.leftMargin = Ui.dp(this, 10);
+        row.addView(st, stlp);
+        return row;
+    }
+
+    private void applyPanelTint(int tint) {
+        Prefs.setPanelTint(this, tint);
+        if (FloatBallService.isRunning()) {
+            try {
+                Intent i = new Intent(this, FloatBallService.class);
+                i.setAction(FloatBallService.ACTION_REFRESH);
+                startService(i);
+            } catch (Throwable ignored) {
+            }
+        }
+        sPendingStatus = "玻璃染成" + (tint == Prefs.TINT_WHITE ? "白" : "黑")
+                + "色，还是毛玻璃（身后照样模糊）。";
+        recreate();
     }
 
     private void applyPanelGlass(boolean glass) {
