@@ -23,7 +23,9 @@ import android.view.ViewGroup;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.content.res.ColorStateList;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -530,6 +532,7 @@ public final class MainActivity extends Activity {
         col.addView(Ui.text(this, "4. 应用面板", 13, Ui.DIM));
         col.addView(panelBgRow());
         col.addView(panelTintRow());
+        col.addView(panelOpacityRow());
 
         TextView floatNote = Ui.text(this,
                 "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
@@ -537,7 +540,9 @@ public final class MainActivity extends Activity {
                         + "面板顶部的「全屏」会把面板铺满整块副屏，同一个键随即变成「缩小」，点一下回到默认半屏；"
                         + "全屏前后都是同一块毛玻璃窗口，模糊不会掉。\n"
                         + "「毛玻璃 / 纯色」决定要不要模糊身后的应用；玻璃颜色里的「黑 / 白」只是给这块玻璃染色，"
-                        + "选的还是毛玻璃，模糊照旧，不会变成一块实心色板。\n"
+                        + "选的还是毛玻璃，模糊照旧，不会变成一块实心色板；「自动」则跟着系统深浅色走。\n"
+                        + "「透明度」那根进度条管的就是这层蒙版的浓淡：往右越透、越能看见身后的模糊，"
+                        + "往左越实、字越清楚。拖的时候副屏上的面板会跟着变，不用重开。\n"
                         + "「图标」那行可以换成你自己的图片：选完会进圆形取景，拖动、缩放决定露出哪块；"
                         + "换过的图都留在下面，点一下就切回去。\n"
                         + "代价是 overlay 抢不到焦点，面板里不能打字——要输入的时候还是用 Activity 坞。",
@@ -1076,33 +1081,84 @@ public final class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, Ui.dp(this, 8), 0, 0);
         row.addView(Ui.text(this, "玻璃色", 11, Ui.DIM), new LinearLayout.LayoutParams(
-                Ui.dp(this, 38), ViewGroup.LayoutParams.WRAP_CONTENT));
+                Ui.dp(this, 44), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView black = Ui.chip(this, "黑玻璃", tint == Prefs.TINT_BLACK,
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        applyPanelTint(Prefs.TINT_BLACK);
-                    }
-                });
-        LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp2.rightMargin = Ui.dp(this, 10);
-        row.addView(black, blp2);
+        String[] names = {"黑玻璃", "白玻璃", "自动"};
+        int[] values = {Prefs.TINT_BLACK, Prefs.TINT_WHITE, Prefs.TINT_AUTO};
+        for (int k = 0; k < names.length; k++) {
+            final int v = values[k];
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (k > 0) {
+                lp.leftMargin = Ui.dp(this, 8);
+            }
+            row.addView(Ui.chip(this, names[k], tint == v, new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    applyPanelTint(v);
+                }
+            }), lp);
+        }
 
-        row.addView(Ui.chip(this, "白玻璃", tint == Prefs.TINT_WHITE,
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        applyPanelTint(Prefs.TINT_WHITE);
-                    }
-                }));
-
-        TextView st = Ui.text(this, "只是染色，模糊照旧", 11, Ui.DIM);
+        TextView st = Ui.text(this, tint == Prefs.TINT_AUTO ? "跟系统深浅色" : "", 11, Ui.DIM);
         LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         stlp.leftMargin = Ui.dp(this, 10);
         row.addView(st, stlp);
+        return row;
+    }
+
+    /**
+     * 玻璃蒙版透明度：一根进度条，拖到哪儿算哪儿，0 = 全实心、90 = 几乎只剩模糊。
+     * 副屏上面板开着的话会跟着拖动实时变（只换蒙版，不重建窗口，所以不闪）。
+     */
+    private View panelOpacityRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 6), 0, 0);
+        row.addView(Ui.text(this, "透明度", 11, Ui.DIM), new LinearLayout.LayoutParams(
+                Ui.dp(this, 44), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final TextView val = Ui.text(this, Prefs.panelTransparency(this) + "%", 11, Ui.FG);
+
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(90);
+        bar.setProgress(Prefs.panelTransparency(this));
+        ColorStateList accent = ColorStateList.valueOf(Ui.ACCENT);
+        bar.setProgressTintList(accent);
+        bar.setThumbTintList(accent);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar b, int p, boolean fromUser) {
+                if (!fromUser) {
+                    return;
+                }
+                val.setText(p + "%");
+                Prefs.setPanelTransparency(MainActivity.this, p);
+                if (FloatBallService.isRunning()) {
+                    try {
+                        Intent i = new Intent(MainActivity.this, FloatBallService.class);
+                        i.setAction(FloatBallService.ACTION_REFRESH);
+                        startService(i);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar b) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar b) {
+            }
+        });
+
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f);
+        row.addView(bar, slp);
+        row.addView(val, new LinearLayout.LayoutParams(
+                Ui.dp(this, 44), ViewGroup.LayoutParams.WRAP_CONTENT));
         return row;
     }
 
@@ -1116,8 +1172,9 @@ public final class MainActivity extends Activity {
             } catch (Throwable ignored) {
             }
         }
-        sPendingStatus = "玻璃染成" + (tint == Prefs.TINT_WHITE ? "白" : "黑")
-                + "色，还是毛玻璃（身后照样模糊）。";
+        String name = tint == Prefs.TINT_WHITE ? "白玻璃"
+                : (tint == Prefs.TINT_AUTO ? "自动（跟系统深浅色）" : "黑玻璃");
+        sPendingStatus = "玻璃改成" + name + "，还是毛玻璃（身后照样模糊）。";
         recreate();
     }
 

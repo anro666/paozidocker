@@ -139,13 +139,51 @@ public final class Prefs {
     public static final int TINT_BLACK = 0;
     /** 玻璃染色：白玻璃。染色只改那层半透明蒙版，模糊照旧。 */
     public static final int TINT_WHITE = 1;
+    /** 玻璃染色：跟着系统深浅色走 —— 系统亮色用白玻璃，暗色用黑玻璃。 */
+    public static final int TINT_AUTO = 2;
 
     public static int panelTint(Context c) {
         int v = sp(c).getInt("panel_tint", TINT_BLACK);
-        return v == TINT_WHITE ? TINT_WHITE : TINT_BLACK;
+        return (v == TINT_WHITE || v == TINT_AUTO) ? v : TINT_BLACK;
     }
 
     public static void setPanelTint(Context c, int v) {
-        sp(c).edit().putInt("panel_tint", v == TINT_WHITE ? TINT_WHITE : TINT_BLACK).apply();
+        int n = (v == TINT_WHITE || v == TINT_AUTO) ? v : TINT_BLACK;
+        sp(c).edit().putInt("panel_tint", n).apply();
+    }
+
+    /**
+     * 这块玻璃现在该按白玻璃还是黑玻璃画。
+     * 选了「跟随系统」就看当前配置的 night 位：暗色 → 黑玻璃，亮色 → 白玻璃。
+     */
+    public static boolean panelIsLight(Context c) {
+        int t = panelTint(c);
+        if (t == TINT_WHITE) {
+            return true;
+        }
+        if (t == TINT_BLACK) {
+            return false;
+        }
+        try {
+            int mode = c.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            return mode != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * 玻璃蒙版的透明度百分比：0 = 完全实心，90 = 几乎只剩模糊。
+     * 默认 34（即 66% 不透明）—— 再实就把身后的模糊盖没了，再透字会糊在背景里。
+     */
+    public static int panelTransparency(Context c) {
+        int v = sp(c).getInt("panel_trans", 34);
+        return v < 0 ? 0 : (v > 90 ? 90 : v);
+    }
+
+    public static void setPanelTransparency(Context c, int v) {
+        int n = v < 0 ? 0 : (v > 90 ? 90 : v);
+        sp(c).edit().putInt("panel_trans", n).apply();
     }
 }

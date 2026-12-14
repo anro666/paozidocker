@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -131,6 +132,17 @@ public final class FloatBallService extends Service implements DockView.Callback
             return START_STICKY;
         }
         return START_STICKY;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // 「跟随系统」玻璃：系统在深浅色之间切了，蒙版和字色都得换。
+        // 字色是 DockView 建的时候定的，只能整套重建，所以先关掉，用户再点一下就是新配色。
+        if (panel != null && Prefs.panelTint(this) == Prefs.TINT_AUTO
+                && Prefs.panelIsLight(this) != panelLight) {
+            closePanel();
+        }
     }
 
     @Override
@@ -358,12 +370,15 @@ public final class FloatBallService extends Service implements DockView.Callback
             ballLp.alpha = Prefs.ballAlpha(this) / 100f;
             dressBall(ball, size);
             loadIcon(size);
-            // 毛玻璃是窗口 flag，改不了只能重建；染色换了字的深浅也要跟着换，所以也重建
+            // 毛玻璃开关和玻璃颜色是窗口 flag / 全局调色，改不了只能重建；
+            // 只是透明度变了的话换一张蒙版就行，窗口不动、面板不闪
             if (panel != null) {
                 boolean glass = Prefs.panelGlass(this);
-                boolean light = Prefs.panelTint(this) == Prefs.TINT_WHITE;
+                boolean light = Prefs.panelIsLight(this);
                 if (panelGlassOn != glass || light != panelLight) {
                     closePanel();
+                } else if (dockView != null) {
+                    dockView.setBackground(panelBg(glass, light, panelFull));
                 }
             }
             // 放大后如果有一半跑到屏外，就把它拽回来
@@ -456,7 +471,7 @@ public final class FloatBallService extends Service implements DockView.Callback
             panel.setPadding(dp(10), dp(10), dp(10), dp(10));
 
             final boolean glass = Prefs.panelGlass(this);
-            panelLight = Prefs.panelTint(this) == Prefs.TINT_WHITE;
+            panelLight = Prefs.panelIsLight(this);
             dockView = new DockView(displayCtx, this, panelLight);
             dockView.setBackground(panelBg(glass, panelLight, false));
             dockView.setClipToOutline(true);
@@ -491,9 +506,11 @@ public final class FloatBallService extends Service implements DockView.Callback
     private GradientDrawable panelBg(boolean glass, boolean light, boolean full) {
         GradientDrawable bg = new GradientDrawable();
         if (glass) {
-            // 黑玻璃 / 白玻璃都是 66%（原来是 72%）。再浓就把身后的模糊盖没了，
-            // 看着像「毛玻璃失效」；只降这一点点，既透出来又不至于文字糊在背景里。
-            bg.setColor(light ? 0xA8EFF3F8 : 0xA80B0E12);
+            // 蒙版的浓淡由用户在「4. 应用面板 → 透明度」里拖进度条决定。
+            // trans 是透明百分比，0 全实心、90 只剩模糊；默认 34 → 66% 不透明。
+            int trans = Prefs.panelTransparency(this);
+            int a = Math.round(255f * (100 - trans) / 100f);
+            bg.setColor((a << 24) | (light ? 0xEFF3F8 : 0x0B0E12));
         } else {
             bg.setColor(light ? 0xFFF2F5F9 : Ui.BG);
         }
