@@ -363,21 +363,6 @@ AOSP `packages/apps/Launcher3` 的 `SecondaryDisplayLauncher`（Apache-2.0）是
 代码里出现的 `com.leapmotor.*` 包名只是**运行时识别本机窗口和权限用的字符串**，纯粹为了互操作
 （就像任务管理器列出进程名），不包含、不复制、不调用任何车厂的代码或私有接口。
 
-### 关于「副屏悬浮球」那个第三方工具
-
-写悬浮球之前，我反编译看过一个同类闭源工具（`com.paopao.floatlauncher`，
-应用名「副屏悬浮球」1.3）。它没有 LICENSE、没有源码、`classes.dex` 里只有一个包名下的 30 个自写类，
-按著作权法默认「保留所有权利」——所以**本项目一行代码都没抄它**，只借它验证了两个事实：
-
-1. `createDisplayContext(display)` + `addView(TYPE_APPLICATION_OVERLAY)` 确实能把窗口挂到副屏上；
-2. 它的启动逻辑也是 `getLaunchIntentForPackage` + `FLAG_ACTIVITY_NEW_TASK` + `setLaunchDisplayId`，
-   说明我们原来的路子没走错，不存在更"高级"的私有方案。
-
-`FloatBallService` / `NavService` 是按 Android 官方文档的公开 API 自己写的，
-结构与参数沿用本项目已有的 `DockView` / `DockLaunch` / `Prefs`，没有复用它的类名、字段、布局数值或字符串。
-它的应用筛选用的是 `ApplicationInfo.flags & FLAG_SYSTEM`（会把 C11 装在 `/system` 里的 QQ 音乐、哔哩哔哩
-误判成系统组件隐藏掉），本项目没用这个做法，仍按 `sourceDir` 分区 + 包名双判。
-
 ## 免责声明
 
 - 这是个**个人自用**项目，与零跑 / Leapmotor 无任何隶属、授权或背书关系。文中出现的车型名仅用于说明适用环境。
