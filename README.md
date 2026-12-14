@@ -235,41 +235,21 @@ input -d 3 tap 960 240           # 屏幕正中偏上，桌面上多半没有可
 |---|---|---|
 | `⌂` / 坞的 home 键 | `NavService.home()` | 否 —— 只是切前台，不该往屏上发键和点 |
 | 设置页「拯救副屏桌面」 | `NavService.rescue()` | 是 |
-| 悬浮球启动时的空屏自检 | `NavService.rescue()` | 是 |
 
 两者共用 `bringBack(c, displayId, poke)`，只有 `poke = true` 时才走 `wake()`；
 救屏时也不做「已经在桌面上就 NOOP」的早退 —— 屏可能黑着，前台包名却是对的。
 
 ### 副屏被投黑了怎么救
 
-万一那块屏真的空了（一个焦点窗口都没有，连重启车机都回不来），三个入口都能救：
+万一那块屏真的空了（一个焦点窗口都没有，连重启车机都回不来），手动救：
 
-- **自动**（默认**关**，设置里「启动自检」打开才生效）：悬浮球起来 2.5 秒后看一眼副屏，
-  `dumpsys window displays` 里那段**读得到但没有任何 `mCurrentFocus`** 才动手，
-  走上面那套 `am start` 把桌面拉回来；读不到（adb 没通）就什么都不做，不会瞎拉。
-  关着时服务启动完全不碰副屏，需要时手动点「拯救副屏桌面」
-- **手动**：悬浮球设置 →「5. 副屏桌面」→「拯救副屏桌面」，跑的是同一条路径，失败会把
-  adb 的原始输出贴在状态栏里；单独一个「恢复侧边栏」只做下面那件事
+- 悬浮球设置 →「5. 副屏桌面」→ **「拯救副屏桌面」**：`appops` 放回侧栏权限 → `am start` 拉桌面
+  → 唤醒 + 轻点，失败会把 adb 的原始输出贴在状态栏里
+- 旁边的 **「恢复侧边栏」** 只做第一步，专治左侧那条 `NavBarWindow` 不见了
 
-### 副屏左侧那条侧边栏不见了
-
-那条 `NavBarWindow` 不是系统栏，是 `com.leapmotor.copilotshowapp` 自己用
-`SYSTEM_ALERT_WINDOW` 叠的一个普通悬浮窗：
-
-```text
-Window{f338e41 NavBarWindow}: mDisplayId=3  package=com.leapmotor.copilotshowapp
-  mAttrs={(0,0)(160xfill) gr=END ... ty=APPLICATION_OVERLAY}  appop=SYSTEM_ALERT_WINDOW
-```
-
-所以 appops 一 deny，整条侧栏就没了，而且不影响那个应用自己的界面。恢复只要把权限放回 allow：
-
-```bash
-adb shell appops set --user 10 com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW allow   # 恢复
-adb shell appops set --user 10 com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW deny    # 关掉（立即生效）
-```
-
-1.29 起「拯救副屏桌面」会先做这一步再拉桌面、补输入事件；也可以点旁边的「恢复侧边栏」单独执行。
-`NavService.restoreNavBar()` 写完会回读 `appops get` 确认真的变成 `allow`，ROM 忽略这条命令时能看出来。；单独一个「恢复侧边栏」只做下面那件事
+1.31 起删掉了「启动时自动自检」这个功能：它和救援按钮走的是同一套代码
+（`NavService.rescue()`），差别只是自动触发，而自动触发要在服务启动时往副屏发一串 adb 命令，
+收益不大、副作用却不小（你只想用主屏时它也会去拉一次副屏）。需要救时点一下按钮就行。
 
 ### 副屏左侧那条侧边栏不见了
 
@@ -290,20 +270,6 @@ adb shell appops set --user 10 com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW 
 
 1.29 起「拯救副屏桌面」会先做这一步再拉桌面、补输入事件；也可以点旁边的「恢复侧边栏」单独执行。
 `NavService.restoreNavBar()` 写完会回读 `appops get` 确认真的变成 `allow`，ROM 忽略这条命令时能看出来。
-
-`NavService.topPackageOn()` 的返回值因此是三种含义：包名 = 有前台、
-空串 = 这块屏空着、`null` = adb 读不到。
-
-### 副屏被投黑了怎么救
-
-万一那块屏真的空了（一个焦点窗口都没有，连重启车机都回不来），三个入口都能救：
-
-- **自动**（默认**关**，设置里「启动自检」打开才生效）：悬浮球起来 2.5 秒后看一眼副屏，
-  `dumpsys window displays` 里那段**读得到但没有任何 `mCurrentFocus`** 才动手，
-  走上面那套 `am start` 把桌面拉回来；读不到（adb 没通）就什么都不做，不会瞎拉。
-  关着时服务启动完全不碰副屏，需要时手动点「拯救副屏桌面」
-- **手动**：悬浮球设置 →「5. 副屏桌面」→「拯救副屏桌面」，跑的是同一条路径，失败会把
-  adb 的原始输出贴在状态栏里
 
 `NavService.topPackageOn()` 的返回值因此是三种含义：包名 = 有前台、
 空串 = 这块屏空着、`null` = adb 读不到。
@@ -519,7 +485,8 @@ build.sh
 | 1.27 | 起之前先 `pm list packages --user` 确认装了，没装的 user 直接跳过 |
 | 1.28 | 唤醒+轻点只绑定「拯救副屏桌面」和启动自检，`⌂` 不再补输入事件 |
 | 1.29 | 拯救副屏时顺带把 copilotshowapp 的 `SYSTEM_ALERT_WINDOW` 放回 allow（恢复左侧侧栏），另加「恢复侧边栏」按钮 |
-| 1.30 | 「启动自检副屏」做成开关，默认关闭 |
+| 1.30 | 「启动自检副屏」做成开关，默认关闭（同日 1.31 整条删除） |
+| 1.31 | 删掉启动时自动自检，只保留手动「拯救副屏桌面」 |
 
 ## 来源
 

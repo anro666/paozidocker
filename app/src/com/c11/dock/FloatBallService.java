@@ -119,38 +119,7 @@ public final class FloatBallService extends Service implements DockView.Callback
             return;
         }
         running = true;
-        // 自检要往副屏发一堆 adb 命令，默认是关的（设置里那个「启动自检副屏」开关）。
-        // 开了才在起来 2.5 秒后看一眼：真一个窗口都没有（被投黑成空屏）才动手救；
-        // 读不到（adb 没通）说明不了问题，不乱拉。
-        if (Prefs.autoRescue(this)) {
-            main.postDelayed(rescueCheck, 2500L);
-        }
     }
-
-    private final Runnable rescueCheck = new Runnable() {
-        @Override
-        public void run() {
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    final String fg = NavService.topPackageOn(FloatBallService.this, displayId);
-                    if (!"".equals(fg)) {
-                        return;
-                    }
-                    final String err = NavService.rescue(FloatBallService.this, displayId);
-                    if (err == null || NavService.NOOP.equals(err)) {
-                        return;
-                    }
-                    main.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            toast("副屏是空的，自动拉回桌面没成功：" + err);
-                        }
-                    });
-                }
-            }, "rescue-check").start();
-        }
-    };
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -184,7 +153,6 @@ public final class FloatBallService extends Service implements DockView.Callback
     @Override
     public void onDestroy() {
         running = false;
-        main.removeCallbacks(rescueCheck);
         closePanel();
         if (ball != null && wm != null) {
             try {
