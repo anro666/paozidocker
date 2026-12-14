@@ -52,13 +52,8 @@ am start --user 10 --display 3 -n com.feiniu.music/com.feiniu.music.MainActivity
 ## 安装
 
 自行下载 APK 装到车机上：到 [Releases](https://github.com/anro666/c11-dock/releases) 下载最新的
-`c11-dock.apk`，拷进车机（U 盘、车机文件管理器、手机传都行），点开安装即可。
+`c11-dock.apk`
 
-装完如果车机应用列表里看不到它：
-
-```bash
-adb shell pm install-existing --user 10 com.c11.dock
-```
 
 ## 使用
 
