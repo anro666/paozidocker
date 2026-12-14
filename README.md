@@ -298,9 +298,10 @@ adb shell appops set --user 10 com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW 
 
 万一那块屏真的空了（一个焦点窗口都没有，连重启车机都回不来），三个入口都能救：
 
-- **自动**：悬浮球起来 2.5 秒后看一眼副屏，`dumpsys window displays` 里那段
-  **读得到但没有任何 `mCurrentFocus`** 才动手，走上面那套 `am start` 把桌面拉回来；
-  读不到（adb 没通）就什么都不做，不会瞎拉
+- **自动**（默认**关**，设置里「启动自检」打开才生效）：悬浮球起来 2.5 秒后看一眼副屏，
+  `dumpsys window displays` 里那段**读得到但没有任何 `mCurrentFocus`** 才动手，
+  走上面那套 `am start` 把桌面拉回来；读不到（adb 没通）就什么都不做，不会瞎拉。
+  关着时服务启动完全不碰副屏，需要时手动点「拯救副屏桌面」
 - **手动**：悬浮球设置 →「5. 副屏桌面」→「拯救副屏桌面」，跑的是同一条路径，失败会把
   adb 的原始输出贴在状态栏里
 
