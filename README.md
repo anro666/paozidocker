@@ -187,11 +187,28 @@ adb 不通时不发任何返回，只 toast 命令与原因，不会误退主屏
 
 ```bash
 cmd package resolve-activity --brief com.leapmotor.copilotshowapp   # 取 包/Activity，结果缓存
-am start --display 3 -n com.leapmotor.copilotshowapp/.MainActivity  # 已在前面的 task 会被提起
+am start --user 10 --display 3 -a android.intent.action.MAIN \
+  -c android.intent.category.LAUNCHER -p com.leapmotor.copilotshowapp
 ```
 
 `am start` 是 shell 身份、显式指定 display，不受后台启动限制。`⌂` 因此和 `←` 一样依赖 adb；
 adb 不通时退回进程内启动，再不行只 toast 原因。包名换了就改 `NavService.PASSENGER_PKG` 一处。
+
+**`--user` 必须挨个试**（1.26 起）：副驾屏的 UI 跑在 `user 10`，而 shell 里 `--user current`
+指的是「当前前台用户」，开机后常常还是 0 —— 于是桌面被起在了另一个用户下，
+命令返回成功、那块屏照样全黑。现在的顺序是「本进程自己所在的用户 → 10 → 0」，
+`NavService.userCandidates()` 生成，`Process.myUid() / 100000` 就是自己那个 user。
+
+**命令成功但屏还是黑**（1.26 起）：这块屏要**收到一次输入事件**才会真正绘制，
+手动表现就是「把侧边栏点开、再点一下屏就好了」。所以 `am start` 之后前台没变的话，
+会补发一次唤醒 + 轻点，再回读一次前台：
+
+```bash
+input -d 3 keyevent 224          # KEYCODE_WAKEUP
+input -d 3 tap 960 240           # 屏幕正中偏上，桌面上多半没有可点控件
+```
+
+坐标按那块屏的真实分辨率算（`Display.getRealSize`），拿不到就按 1920x720 估。
 
 ### 副屏被投黑了怎么救
 
@@ -426,8 +443,7 @@ build.sh
 | 1.23 | `⌂` 改为 adb `am start --display` 拉起 copilotshowapp，不再发 HOME |
 | 1.24 | `⌂` 拉起桌面改多写法重试（包名 / user 0 / 组件名），并回读前台确认 |
 | 1.25 | 加「拯救副屏桌面」按钮；悬浮球启动时自动检测空屏并拉回桌面 |
-| 1.24 | `⌂` 拉起桌面改多写法重试（包名 / user 0 / 组件名），并回读前台确认 |
-| 1.25 | 加「拯救副屏桌面」按钮；悬浮球启动时自动检测空屏并拉回桌面 |
+| 1.26 | `⌂` 的 `am start` 按 user 10 / 0 逐个试，成功后补一次唤醒+轻点让屏真正画出来 |
 
 ## 来源
 

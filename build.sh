@@ -14,8 +14,8 @@ MIN_SDK=26
 TARGET_SDK=32
 
 # 版本号只在这里改一处：产物名带版本，装过哪个版本一眼能看出来
-VER_CODE=26
-VER_NAME="1.25"
+VER_CODE=27
+VER_NAME="1.26"
 # 产物用中文名 + 版本号（仓库名 / 包名仍是 paozidocker / com.c11.dock）
 APP_CN="狍子多屏应用坞"
 APK="$ROOT/$APP_CN-$VER_NAME.apk"

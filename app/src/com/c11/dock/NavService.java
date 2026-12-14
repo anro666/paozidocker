@@ -179,20 +179,16 @@ public final class NavService extends AccessibilityService {
         return err;
     }
 
-    /** 用 adb 把副驾屏桌面拉到 displayId 上；成功（或命令已发出）返回 null。 */
+    /** 用 adb 把副驾屏桌面拉到 displayId 上；成功返回 null，全失败返回最后一次的原因。 */
     private static String startOnDisplay(Context c, int displayId) {
-        // 三种写法依次试：不写类名只给包名（最省事，系统自己解析 launcher activity）→
-        // 换 user 再试（副驾屏 UI 有的在 user 10、有的在 0）→ 最后用解析到的组件名硬指。
-        String[] cmds = new String[]{
-                "am start --user current --display " + displayId
-                        + " -a android.intent.action.MAIN"
-                        + " -c android.intent.category.LAUNCHER -p " + PASSENGER_PKG,
-                "am start --user 0 --display " + displayId
-                        + " -a android.intent.action.MAIN"
-                        + " -c android.intent.category.LAUNCHER -p " + PASSENGER_PKG,
-        };
+        // user 要挨个试：副驾那块屏的 UI 多数跑在 user 10，`--user current` 在 shell 里
+        // 指的是「当前前台用户」，开机后经常是 0，等于把桌面起在了另一个用户下，
+        // 命令成功、那块屏却什么都不显示。所以先试本进程所在的用户，再 10，最后 0。
         String last = null;
-        for (String cmd : cmds) {
+        for (int u : userCandidates()) {
+            String cmd = "am start --user " + u + " --display " + displayId
+                    + " -a android.intent.action.MAIN"
+                    + " -c android.intent.category.LAUNCHER -p " + PASSENGER_PKG;
             last = runStart(c, displayId, cmd);
             if (last == null) {
                 return null;
@@ -200,13 +196,32 @@ public final class NavService extends AccessibilityService {
         }
         String comp = launcherComponent(c);
         if (comp != null) {
-            last = runStart(c, displayId, "am start --user current --display "
-                    + displayId + " -n " + comp);
-            if (last == null) {
-                return null;
+            for (int u : userCandidates()) {
+                last = runStart(c, displayId, "am start --user " + u + " --display "
+                        + displayId + " -n " + comp);
+                if (last == null) {
+                    return null;
+                }
             }
         }
         return last;
+    }
+
+    /** 要试的 user id：自己所在的那个（最可能对）、10（车机副驾屏常用）、0。 */
+    private static int[] userCandidates() {
+        java.util.LinkedHashSet<Integer> set = new java.util.LinkedHashSet<>();
+        int mine = android.os.Process.myUid() / 100000;
+        if (mine >= 0) {
+            set.add(mine);
+        }
+        set.add(10);
+        set.add(0);
+        int[] out = new int[set.size()];
+        int i = 0;
+        for (Integer v : set) {
+            out[i++] = v;
+        }
+        return out;
     }
 
     /** 跑一条 am start，成功（含「已把后台任务提到前面」）返回 null，否则返回原因。 */
@@ -227,8 +242,56 @@ public final class NavService extends AccessibilityService {
         if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
             return null;
         }
+        // 命令成功了但前台没变：这块屏常常要**收到一次输入事件**才真正画出画面
+        // （手动试出来的表现是「把侧边栏点开、再点一下屏就好了」）。补一次唤醒键 +
+        // 一次轻点，然后再回读一次前台。
+        wake(c, displayId);
+        if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
+            return null;
+        }
         return "命令发出去了，但那块屏的前台还不是 " + PASSENGER_PKG + "。\n"
                 + out + "\n命令：" + cmd;
+    }
+
+    /**
+     * 给那块屏送一次「唤醒 + 轻点」。只发键和坐标已知的轻点，不点任何按钮：
+     * KEYCODE_WAKEUP(224) 负责把屏从休眠/假黑里叫起来，tap 只落在屏幕正中偏上，
+     * 桌面在这一带一般没有可点的控件，命中最多是空点一下。
+     */
+    private static void wake(Context c, int displayId) {
+        LocalAdb.shell(c, "input -d " + displayId + " keyevent 224");
+        try {
+            Thread.sleep(220L);
+        } catch (InterruptedException ignored) {
+        }
+        int[] wh = displaySize(c, displayId);
+        LocalAdb.shell(c, "input -d " + displayId + " tap "
+                + (wh[0] / 2) + " " + (wh[1] / 3));
+        try {
+            Thread.sleep(260L);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    /** 取那块屏的分辨率，拿不到就按车机副屏的 1920x720 估。 */
+    private static int[] displaySize(Context c, int displayId) {
+        try {
+            android.hardware.display.DisplayManager dm =
+                    (android.hardware.display.DisplayManager)
+                            c.getSystemService(Context.DISPLAY_SERVICE);
+            if (dm != null) {
+                Display d = dm.getDisplay(displayId);
+                if (d != null) {
+                    android.graphics.Point p = new android.graphics.Point();
+                    d.getRealSize(p);
+                    if (p.x > 0 && p.y > 0) {
+                        return new int[]{p.x, p.y};
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return new int[]{1920, 720};
     }
 
     /** 问系统要 copilotshowapp 的 launcher 组件名（`包/Activity`），拿到就缓存。 */
