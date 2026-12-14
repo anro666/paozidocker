@@ -125,6 +125,16 @@ public final class Prefs {
         sp(c).edit().putBoolean("panel_glass", v).apply();
     }
 
+    /** 主界面左侧按钮上次停在哪一栏（0 投屏 / 1 悬浮球 / 2 打赏）。改了设置重建界面后还能回到原栏。 */
+    public static int mainTab(Context c) {
+        int v = sp(c).getInt("main_tab", 0);
+        return v < 0 || v > 2 ? 0 : v;
+    }
+
+    public static void setMainTab(Context c, int v) {
+        sp(c).edit().putInt("main_tab", v < 0 || v > 2 ? 0 : v).apply();
+    }
+
     /** 玻璃染色：黑玻璃。 */
     public static final int TINT_BLACK = 0;
     /** 玻璃染色：白玻璃。染色只改那层半透明蒙版，模糊照旧。 */

@@ -2,7 +2,6 @@ package com.c11.dock;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
-import android.app.AlertDialog;
 import android.app.AppOpsManager;
 import android.app.Presentation;
 import android.content.Context;
@@ -52,6 +51,15 @@ public final class MainActivity extends Activity {
     private static final int REQ_CROP_ICON = 4102;
     private boolean barBusy = false;
     private int selected = -1;
+
+    /** 左侧三个按钮对应三栏，点哪个只显示哪一栏。 */
+    private static final int TAB_DOCK = 0;
+    private static final int TAB_BALL = 1;
+    private static final int TAB_DONATE = 2;
+    private static final String[] TAB_LABELS = {"应用坞投屏设置", "悬浮球设置", "请作者吃根棒棒糖"};
+    private int tabIndex = Prefs.mainTab(this);
+    private LinearLayout[] pages;
+    private TextView[] navButtons;
     private Presentation pres;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -110,60 +118,146 @@ public final class MainActivity extends Activity {
     // ---------------- UI ----------------
 
     private View buildUi() {
-        ScrollView sc = new ScrollView(this);
-        sc.setBackgroundColor(Ui.BG);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Ui.BG);
+        page.setPadding(Ui.dp(this, 22), Ui.dp(this, 16), Ui.dp(this, 22), Ui.dp(this, 12));
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 28));
-        sc.addView(root);
-
-        root.addView(Ui.title(this, "狍子异屏悬浮应用坞", 24));
+        page.addView(Ui.title(this, "狍子异屏悬浮应用坞", 24));
         TextView sub = Ui.text(this, "选一块屏，把应用坞投上去；坞里点图标就在那块屏打开。", 13, Ui.DIM);
         sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
-        root.addView(sub);
+        page.addView(sub);
         TextView models = Ui.text(this,
                 "经测试，副屏悬浮球在 C16 / C11 / D19 上均可使用；"
                         + "「隐藏侧栏」只在 24 款 C11（8295）上实测过，其余车型未验证。",
                 11, Ui.DIM);
         models.setLineSpacing(Ui.dp(this, 3), 1f);
         models.setPadding(0, 0, 0, Ui.dp(this, 8));
-        root.addView(models);
+        page.addView(models);
 
         TextView oss = Ui.text(this,
                 "本项目完全开源：https://github.com/anro666/paozidocker  欢迎各位提建议",
                 12, Ui.ACCENT);
-        oss.setPadding(0, 0, 0, Ui.dp(this, 12));
+        oss.setPadding(0, 0, 0, Ui.dp(this, 10));
         oss.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openRepo();
             }
         });
-        root.addView(oss);
+        page.addView(oss);
 
         status = Ui.text(this, "", 13, Ui.FG);
         status.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         status.setBackgroundColor(0xFF161C24);
-        root.addView(status, new LinearLayout.LayoutParams(
+        page.addView(status, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(Ui.space(this, 18));
+        page.addView(Ui.space(this, 14));
 
-        // 一栏一栏往下排：第一栏投屏设置，第二栏悬浮球设置，第三栏打赏
-        LinearLayout colA = new LinearLayout(this);
-        colA.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout colB = new LinearLayout(this);
-        colB.setOrientation(LinearLayout.VERTICAL);
-        buildDockColumn(colA);
-        buildBallColumn(colB);
+        // 左边一列按钮，点哪个只显示哪个的内容；窄屏（手机）自动改成按钮横排在上面
+        final boolean wide = getResources().getDisplayMetrics().widthPixels >= Ui.dp(this, 620);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 
-        root.addView(colA);
-        root.addView(Ui.space(this, 24));
-        root.addView(colB);
-        root.addView(Ui.space(this, 24));
-        root.addView(donateBox());
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(wide ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        navButtons = new TextView[TAB_LABELS.length];
+        for (int i = 0; i < TAB_LABELS.length; i++) {
+            final int idx = i;
+            TextView b = Ui.text(this, (i + 1) + ". " + TAB_LABELS[i], 13, Ui.FG);
+            b.setGravity(wide ? (Gravity.START | Gravity.CENTER_VERTICAL) : Gravity.CENTER);
+            b.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+            b.setMaxLines(2);
+            b.setClickable(true);
+            b.setFocusable(true);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectTab(idx);
+                }
+            });
+            navButtons[i] = b;
 
-        return sc;
+            LinearLayout.LayoutParams lp = wide
+                    ? new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.topMargin = wide ? Ui.dp(this, 8) : 0;
+            lp.leftMargin = (!wide && i > 0) ? Ui.dp(this, 6) : 0;
+            nav.addView(b, lp);
+        }
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(wide ? Ui.dp(this, 20) : 0, wide ? 0 : Ui.dp(this, 14),
+                0, Ui.dp(this, 12));
+
+        pages = new LinearLayout[TAB_LABELS.length];
+        pages[TAB_DOCK] = new LinearLayout(this);
+        pages[TAB_DOCK].setOrientation(LinearLayout.VERTICAL);
+        buildDockColumn(pages[TAB_DOCK]);
+
+        pages[TAB_BALL] = new LinearLayout(this);
+        pages[TAB_BALL].setOrientation(LinearLayout.VERTICAL);
+        buildBallColumn(pages[TAB_BALL]);
+
+        pages[TAB_DONATE] = new LinearLayout(this);
+        pages[TAB_DONATE].setOrientation(LinearLayout.VERTICAL);
+        pages[TAB_DONATE].addView(donateBox(),
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        for (LinearLayout p : pages) {
+            content.addView(p, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        ScrollView cs = new ScrollView(this);
+        cs.setVerticalScrollBarEnabled(false);
+        cs.setFillViewport(true);
+        cs.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (wide) {
+            body.addView(nav, new LinearLayout.LayoutParams(
+                    Ui.dp(this, 220), ViewGroup.LayoutParams.MATCH_PARENT));
+            body.addView(cs, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        } else {
+            body.addView(nav, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            body.addView(cs, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        }
+
+        page.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        selectTab(tabIndex);
+        return page;
+    }
+
+    /** 切栏：只让选中那一页可见，左侧按钮跟着变色。 */
+    private void selectTab(int t) {
+        if (pages == null || navButtons == null) {
+            return;
+        }
+        tabIndex = t;
+        Prefs.setMainTab(this, t);
+        for (int i = 0; i < pages.length; i++) {
+            boolean on = i == t;
+            if (pages[i] != null) {
+                pages[i].setVisibility(on ? View.VISIBLE : View.GONE);
+            }
+            TextView b = navButtons[i];
+            if (b == null) {
+                continue;
+            }
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(Ui.dp(this, 12));
+            g.setColor(on ? Ui.ACCENT : 0xFF1B222C);
+            b.setBackground(g);
+            b.setTextColor(on ? Ui.ON_ACCENT : Ui.FG);
+        }
     }
 
     /** 开源地址：有浏览器就直接开，没有就把地址复制到剪贴板并提示。 */
@@ -187,25 +281,11 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 每一栏的标题 + 一条分隔线，一栏一栏看起来更清楚。 */
-    private void sectionHeader(LinearLayout col, String s) {
-        col.addView(Ui.text(this, s, 13, Ui.ACCENT));
-        View line = new View(this);
-        line.setBackgroundColor(0xFF232B36);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.5f)));
-        lp.topMargin = Ui.dp(this, 8);
-        col.addView(line, lp);
-        col.addView(Ui.space(this, 10));
-    }
-
-    /** 第三栏：打赏。两张收款码缩成小图直接摆在页面上，点一下才放大。 */
+    /** 打赏页：两张收款码，缩成小图直接摆在页面上，不做放大。 */
     private View donateBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, 0, 0, 0);
-
-        sectionHeader(box, "第三栏 · 请作者吃根棒棒糖");
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -219,47 +299,14 @@ public final class MainActivity extends Activity {
 
         TextView note = Ui.text(this,
                 "纯自费写的，没收过一分钱。想支持一下就扫码，金额随缘；"
-                        + "不打赏也照样能用，功能一个不少。点小图可以放大看。", 11, Ui.DIM);
+                        + "不打赏也照样能用，功能一个不少。", 11, Ui.DIM);
         note.setLineSpacing(Ui.dp(this, 3), 1f);
         note.setPadding(0, Ui.dp(this, 8), 0, 0);
         box.addView(note);
         return box;
     }
 
-    private void showDonate() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 8));
-        box.setBackgroundColor(0xFF0B0E12);
-
-        box.addView(Ui.title(this, "请我吃根棒棒糖", 18));
-        TextView sub = Ui.text(this, "支付宝 / 微信随你，扫码随意，金额随缘。", 12, Ui.DIM);
-        sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
-        box.addView(sub);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.addView(payCard(R.drawable.pay_alipay, "支付宝", 220, 300));
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        gap.leftMargin = Ui.dp(this, 18);
-        row.addView(payCard(R.drawable.pay_wechat, "微信", 220, 300), gap);
-        box.addView(row);
-
-        AlertDialog d = new AlertDialog.Builder(this)
-                .setView(box)
-                .setPositiveButton("关闭", null)
-                .create();
-        d.show();
-        try {
-            d.getWindow().setBackgroundDrawable(
-                    new android.graphics.drawable.ColorDrawable(0xFF0B0E12));
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /** 一张收款码 + 名字。图按原比例 FIT_CENTER，别把二维码拉变形；点一下放大。 */
+    /** 一张收款码 + 名字。图按原比例 FIT_CENTER，别把二维码拉变形。 */
     private View payCard(int res, String label, int wDp, int hDp) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -269,12 +316,6 @@ public final class MainActivity extends Activity {
         iv.setImageResource(res);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         card.addView(iv, new LinearLayout.LayoutParams(Ui.dp(this, wDp), Ui.dp(this, hDp)));
-        iv.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showDonate();
-            }
-        });
 
         TextView tv = Ui.text(this, label, 13, Ui.FG);
         tv.setGravity(Gravity.CENTER);
@@ -285,8 +326,6 @@ public final class MainActivity extends Activity {
 
     /** 第一栏：屏幕选择、投放、缩放、筛选、开机自启、侧栏、返回 / 主页键。 */
     private void buildDockColumn(LinearLayout col) {
-        sectionHeader(col, "第一栏 · 应用坞投屏设置");
-
         col.addView(Ui.text(this, "1. 目标屏幕", 13, Ui.DIM));
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
@@ -460,7 +499,6 @@ public final class MainActivity extends Activity {
 
     /** 第二栏：悬浮球的开关、大小、透明度、图标、历史、面板玻璃，全归这里。 */
     private void buildBallColumn(LinearLayout col) {
-        sectionHeader(col, "第二栏 · 悬浮球设置");
 
         col.addView(Ui.text(this, "1. 常驻开关", 13, Ui.DIM));
         LinearLayout row4 = new LinearLayout(this);
