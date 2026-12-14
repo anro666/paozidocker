@@ -508,6 +508,10 @@ public final class FloatBallService extends Service implements DockView.Callback
             }
             panelFull = full;
             wm.updateViewLayout(panel, panelLp);
+            // 窗口尺寸改完，布局结束后按新宽度再排一次网格（不然列数还是旧的）
+            if (dockView != null) {
+                dockView.rebuildSoon();
+            }
         } catch (Throwable ignored) {
         }
     }

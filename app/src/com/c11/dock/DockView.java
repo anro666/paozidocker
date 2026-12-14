@@ -61,8 +61,8 @@ public final class DockView extends LinearLayout {
     private final TextView date;
     private final TextView footer;
     private final TextView filterBtn;
-    /** 全屏 / 缩小，只有悬浮球面板才有（坞本身就是全屏）。 */
-    private final TextView fullBtn;
+    /** 全屏 / 缩小，只有悬浮球面板才有（坞本身就是全屏）。图标按钮，不写文字。 */
+    private final ImageView fullBtn;
     private final GridLayout grid;
     private final ScrollView scroll;
     /** 白玻璃面板上要换成深色字，否则白底白字看不见。 */
@@ -75,6 +75,14 @@ public final class DockView extends LinearLayout {
         public void run() {
             updateClock();
             handler.postDelayed(this, 20000L);
+        }
+    };
+
+    /** 重排网格统一走这个 Runnable：延迟到布局结束后再动 GridLayout，避免布局中途增删子 View。 */
+    private final Runnable rebuildTask = new Runnable() {
+        @Override
+        public void run() {
+            buildGrid();
         }
     };
 
@@ -119,10 +127,10 @@ public final class DockView extends LinearLayout {
             }
         }));
 
-        // 「后退」后面紧跟全屏 / 缩小
-        TextView fb = null;
+        // 「后退」后面紧跟全屏 / 缩小（图标）
+        ImageView fb = null;
         if (cb != null && cb.supportsFullscreen()) {
-            fb = iconButton("全屏", 14, new View.OnClickListener() {
+            fb = iconImage(R.drawable.ic_full, "全屏", new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     if (DockView.this.cb != null) {
@@ -143,7 +151,7 @@ public final class DockView extends LinearLayout {
             }
         }));
 
-        filterBtn = Ui.button(ctx, filterText(Prefs.filterMode(ctx)), new View.OnClickListener() {
+        filterBtn = headButton(filterText(Prefs.filterMode(ctx)), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (DockView.this.cb != null) {
@@ -153,7 +161,7 @@ public final class DockView extends LinearLayout {
         });
         header.addView(filterBtn);
 
-        header.addView(Ui.button(ctx, "刷新", new View.OnClickListener() {
+        header.addView(headButton("刷新", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (DockView.this.cb != null) {
@@ -161,7 +169,7 @@ public final class DockView extends LinearLayout {
                 }
             }
         }));
-        header.addView(Ui.button(ctx, "关闭", new View.OnClickListener() {
+        header.addView(headButton("关闭", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (DockView.this.cb != null) {
@@ -187,11 +195,26 @@ public final class DockView extends LinearLayout {
         addView(footer);
     }
 
-    /** 全屏后这个键要变成「缩小」，点一下回到默认的半屏大小。 */
+    /** 全屏后这个键要变成「缩小」图标，点一下回到默认的半屏大小。 */
     public void setFullscreen(boolean full) {
         if (fullBtn != null) {
-            fullBtn.setText(full ? "缩小" : "全屏");
+            fullBtn.setImageResource(full ? R.drawable.ic_shrink : R.drawable.ic_full);
+            fullBtn.setContentDescription(full ? "缩小" : "全屏");
         }
+        rebuildSoon();
+    }
+
+    /**
+     * 窗口尺寸变了要按新宽度重排列数。这里不能同步重排：onSizeChanged 是在 layout 过程中
+     * 回调的，GridLayout 在布局中途增删子 View 会把内部的 children 计数搞乱，之后整块网格
+     * 一个都不画 —— 现象就是「切一次全屏 / 缩小，应用全没了」。所以统一推迟到布局结束后重建。
+     */
+    public void rebuildSoon() {
+        if (lastApps == null) {
+            return;
+        }
+        removeCallbacks(rebuildTask);
+        postDelayed(rebuildTask, 40L);
     }
 
     public static String filterText(int mode) {
@@ -211,6 +234,16 @@ public final class DockView extends LinearLayout {
         return iconButton(glyph, 17, l);
     }
 
+    /**
+     * 顶栏的文字按钮。Ui.button 用的是固定的浅色字（给深色面板用的），
+     * 白玻璃面板上就成了白底白字，所以这里统一按当前前景色重新上色。
+     */
+    private TextView headButton(String label, View.OnClickListener l) {
+        TextView tv = Ui.button(getContext(), label, l);
+        tv.setTextColor(fg);
+        return tv;
+    }
+
     private TextView iconButton(String glyph, float sizeSp, View.OnClickListener l) {
         TextView tv = Ui.text(getContext(), glyph, sizeSp, fg);
         tv.setGravity(Gravity.CENTER);
@@ -226,28 +259,48 @@ public final class DockView extends LinearLayout {
         return tv;
     }
 
+    /**
+     * 图标按钮：矢量图标按当前前景色上色（白玻璃时自动变深色），点按有水波纹。
+     * 尺寸和左边的「←」「⌂」对齐，看着是一排。
+     */
+    private ImageView iconImage(int res, String desc, View.OnClickListener l) {
+        Context ctx = getContext();
+        ImageView iv = new ImageView(ctx);
+        iv.setImageResource(res);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setColorFilter(fg);
+        int p = Ui.dp(ctx, 8);
+        iv.setPadding(p, p, p, p);
+        Drawable bg = Ui.ripple(ctx);
+        if (bg != null) {
+            iv.setBackground(bg);
+        }
+        iv.setContentDescription(desc);
+        iv.setClickable(true);
+        iv.setFocusable(true);
+        iv.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                Ui.dp(ctx, 38), Ui.dp(ctx, 34));
+        iv.setLayoutParams(lp);
+        return iv;
+    }
+
     private List<AppEntry> lastApps;
 
     public void setApps(List<AppEntry> apps) {
         lastApps = apps;
-        if (getWidth() > 0) {
-            buildGrid();
-        } else {
-            // 还没布局完，等测量出来再算列数（悬浮球面板只有半屏宽）
-            post(new Runnable() {
-                @Override
-                public void run() {
-                    buildGrid();
-                }
-            });
-        }
+        // 一律推迟到布局结束后再建：刚 addView 进来的面板这时候还没有宽度，
+        // 立刻按 0 宽度算列数会排错，随后 onSizeChanged 还会再重排一次。
+        removeCallbacks(rebuildTask);
+        post(rebuildTask);
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
-        if (w != ow && lastApps != null) {
-            buildGrid();
+        if ((w != ow || h != oh) && lastApps != null) {
+            removeCallbacks(rebuildTask);
+            postDelayed(rebuildTask, 40L);
         }
     }
 
