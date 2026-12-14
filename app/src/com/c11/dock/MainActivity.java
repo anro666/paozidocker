@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private static final int REQ_PICK_ICON = 4101;
     private static final int REQ_CROP_ICON = 4102;
     private boolean barBusy = false;
+    private boolean blurBusy = false;
     private int selected = -1;
 
     /** 左侧三个按钮对应三栏，点哪个只显示哪一栏。 */
@@ -1043,9 +1044,18 @@ public final class MainActivity extends Activity {
                 applyPanelGlass(false);
             }
         }));
-        // 读的是系统设置本身（同步），不是异步那个接口，所以这行基本可信
-        TextView st = Ui.text(this, supported ? "系统已开模糊" : "系统未开模糊", 11,
+        // 读的是系统设置本身（同步），不是异步那个接口，所以这行基本可信；
+        // 读到没开时点一下就能用本机 adb 打开（有些 ROM 重启后会把这项重置成 0）
+        TextView st = Ui.text(this, supported ? "系统已开模糊" : "系统未开·点此打开", 11,
                 supported ? Ui.DIM : 0xFFFFA726);
+        if (!supported) {
+            st.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    adbFixBlur();
+                }
+            });
+        }
         LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         stlp.leftMargin = Ui.dp(this, 10);
@@ -1123,6 +1133,50 @@ public final class MainActivity extends Activity {
         }
         sPendingStatus = "面板背景：" + (glass ? "毛玻璃" : "纯色") + "，再点开悬浮球就是这个样子。";
         recreate();
+    }
+
+    /**
+     * 系统没开跨窗口模糊时，用本机 adb 打开。
+     *
+     * <p>`window_blur_enabled` 是 per-user 的 Settings.Global：shell 默认落在 user 0，
+     * 而副屏 UI 跑在 user 10，所以三个作用域都写一遍，写完回读确认到底变没变。
+     */
+    private void adbFixBlur() {
+        if (blurBusy) {
+            return;
+        }
+        blurBusy = true;
+        final String cmd = "settings put global window_blur_enabled 1; "
+                + "settings --user current put global window_blur_enabled 1; "
+                + "settings --user 10 put global window_blur_enabled 1";
+        status.setText("正在用本机 adb 打开系统模糊…\n" + cmd);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final LocalAdb.Result r = LocalAdb.shell(getApplicationContext(), cmd);
+                try {
+                    Thread.sleep(500L);
+                } catch (InterruptedException ignored) {
+                }
+                final boolean now = FloatBallService.blurSupported(MainActivity.this);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        blurBusy = false;
+                        if (now) {
+                            sPendingStatus = "系统模糊已打开。把面板关掉再点开悬浮球，"
+                                    + "身后就糊了（已开着的那个窗口要重建才吃到新开关）。";
+                            recreate();
+                            return;
+                        }
+                        status.setText("命令发出去了，但设置还是没变。\n"
+                                + "adbd 返回：" + (r.ok ? "无报错" : r.output) + "\n"
+                                + "这台 ROM 可能压根没用 window_blur_enabled 这个开关，"
+                                + "那就只能维持半透明纯色。");
+                    }
+                });
+            }
+        }, "blur-adb").start();
     }
 
     private void pickIcon() {        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);

@@ -317,7 +317,7 @@ public final class FloatBallService extends Service implements DockView.Callback
         }
         try {
             lp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-            lp.setBlurBehindRadius(dp(22));
+            lp.setBlurBehindRadius(dp(26));
         } catch (Throwable ignored) {
             // 个别 ROM 删了这几个符号，反射失败就当没开
         }
@@ -491,8 +491,9 @@ public final class FloatBallService extends Service implements DockView.Callback
     private GradientDrawable panelBg(boolean glass, boolean light, boolean full) {
         GradientDrawable bg = new GradientDrawable();
         if (glass) {
-            // 黑玻璃 72% / 白玻璃 72%，留出透明度让下面的模糊透上来
-            bg.setColor(light ? 0xB8EFF3F8 : 0xB80B0E12);
+            // 黑玻璃 / 白玻璃都是 66%（原来是 72%）。再浓就把身后的模糊盖没了，
+            // 看着像「毛玻璃失效」；只降这一点点，既透出来又不至于文字糊在背景里。
+            bg.setColor(light ? 0xA8EFF3F8 : 0xA80B0E12);
         } else {
             bg.setColor(light ? 0xFFF2F5F9 : Ui.BG);
         }

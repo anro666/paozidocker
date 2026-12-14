@@ -111,11 +111,11 @@ adb shell pm install-existing --user 10 com.c11.dock
 
 ### 面板背景
 
-默认毛玻璃：窗口加 `FLAG_BLUR_BEHIND` + `setBlurBehindRadius(22dp)`，让系统模糊面板身后的应用。
+默认毛玻璃：窗口加 `FLAG_BLUR_BEHIND` + `setBlurBehindRadius(26dp)`，让系统模糊面板身后的应用。
 
 ```java
 lp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-lp.setBlurBehindRadius(dp(22));
+lp.setBlurBehindRadius(dp(26));
 ```
 
 只在系统开了 `window_blur` 时有效；ROM 关掉的话 flag 被**静默忽略**，看起来就是半透明纯色。
@@ -134,8 +134,8 @@ adb shell settings put global window_blur_enabled 1  # 打开（部分 ROM 需�
 
 | | 蒙版颜色 |
 |---|---|
-| 黑玻璃 | `0xB80B0E12` |
-| 白玻璃 | `0xB8EFF3F8` |
+| 黑玻璃 | `0xA80B0E12` |
+| 白玻璃 | `0xA8EFF3F8` |
 
 白玻璃下界面文字自动转深色（`DockView` 的 `fg` / `dim` 跟着染色走）。
 毛玻璃是窗口 flag，改完不能就地换，已打开的面板会自动收起，再点球才是新样式。
@@ -378,6 +378,7 @@ build.sh
 | 1.17 | adb 通道改长连接，授权弹窗降到一进程一次 |
 | 1.18 | 中文名改「狍子多屏应用坞」，产物文件名带版本号，文档精简 |
 | 1.19 | 修毛玻璃偶发失效：模糊 flag 不再受异步探测结果影响 |
+| 1.20 | 玻璃蒙版 72%→66%、模糊半径 26dp，模糊看得见了；系统没开模糊可点一下用 adb 打开 |
 
 ## 来源
 
