@@ -183,6 +183,19 @@ public final class DockActivity extends Activity implements DockView.Callback {
         reload();
     }
 
+    @Override
+    public void onBack() {
+        // 坞自己是 Activity，返回就是退掉它，露出下面那个界面
+        finish();
+    }
+
+    @Override
+    public void onHome() {
+        if (!NavService.home()) {
+            toast("「主页」要先去主界面第 8 节开启无障碍服务");
+        }
+    }
+
     private void toast(String s) {
         try {
             Toast.makeText(this, s, Toast.LENGTH_SHORT).show();

@@ -8,6 +8,7 @@
 
 给零跑 C11（24 款，Android 12 / SDK 32）用的**副屏应用坞**：把一块应用图标网格投到副驾屏（display 3），
 点图标就在副屏上打开那个应用。投放和启动应用全程 AOSP 公开 API，不需要 root、不需要电脑、不需要系统签名。
+1.8 起还有第二种形态——**常驻悬浮球**（overlay 挂在副屏上，点开半屏面板），以及**返回 / 主页键**（补副屏没有导航栏的洞）。
 （只有「隐藏右侧侧栏」这一项要往别的包上改 appops，App 会自己连本机 adbd 拿到 shell 权限，见「App 内建的 adb 通道」。）
 
 > An app dock for the **Leapmotor C11** passenger display. A grid of app icons is launched onto
@@ -22,6 +23,7 @@
 ## 快速跳转
 
 - [为什么可行](#为什么可行) · [安装](#安装) · [使用](#使用)
+- [两种形态](#两种形态activity-坞-和-常驻悬浮球) · [返回 / 主页键](#返回--主页键)
 - [副屏右侧那条侧栏](#副屏右侧那条侧栏已解决且做进了-app) · [App 内建的 adb 通道](#app-内建的-adb-通道localadb)
 - [应用列表筛选](#应用列表筛选三档) · [开机自动投放](#开机自动投放)
 - [已知限制](#已知限制) · [重新构建](#重新构建) · [免责声明](#免责声明) · [License](#license)
@@ -70,6 +72,37 @@ adb shell pm install-existing --user 10 com.c11.dock
 长按任意图标，底部会告诉这个应用装在 `/data`、`/product` 还是 `/system`。
 
 副屏坞右上角的「关闭」会让副屏回到底下原来那个界面（跑跑桌面歌词等）。
+
+### 两种形态：Activity 坞 和 常驻悬浮球
+
+1.8 起多了第二种形态，主界面第 8 节开启：
+
+| | Activity 坞（第 2 节投放） | 常驻悬浮球（第 8 节） |
+|---|---|---|
+| 入口 | 投一次，占满副屏 | 副屏上一个圆球，拖到顺手位置 |
+| 生命周期 | 跟目标应用抢前台，切走就被盖住 | overlay 窗口，一直浮在应用上面 |
+| 点开 | — | 半屏应用面板，点图标同屏启动 |
+| **能否输入文字** | 能 | **不能**：overlay 抢不到焦点，弹不出输入法 |
+| 适合 | 长时间当桌面用 | 临时切应用、当快捷入口 |
+
+两者互不影响，可以同时开。悬浮球是前台服务（有常驻通知），开机时如果它是开着的会自动拉起。
+
+悬浮球的位置记在 `Prefs` 里，拖动不会跳。如果这块屏不允许第三方悬浮窗，
+会 toast 一句然后回退到主屏，不会整个挂掉。
+
+### 返回 / 主页键
+
+副屏没有系统导航栏，点开一个应用之后用户没法返回——这是坞和悬浮球都有的洞。
+1.8 在两者的标题栏加了 `←` 和 `⌂`，靠一个**只做两件事**的无障碍服务：
+
+```java
+performGlobalAction(GLOBAL_ACTION_BACK);   // ←
+performGlobalAction(GLOBAL_ACTION_HOME);   // ⌂
+```
+
+它的配置是 `canRetrieveWindowContent="false"`、只订阅 `typeWindowStateChanged`：
+不读窗口内容、不听按键、不碰输入法。要手动开一次（主界面第 9 节「去开启无障碍」）；
+不想开也不影响别的功能，只是这两个键点了会提示你去开。
 
 ### 缩放
 
@@ -194,6 +227,10 @@ Android 12 会拦后台启动 Activity，所以需要给它「显示在其他应
 - 目标应用如果自己声明 `resizeableActivity=false` 且 targetSdk 老，可能被系统拽回主屏。
 - 副屏 720p，2.0× 缩放下 6 列、约 2.5 行可见，应用多要滚；觉得挤就调 1.5×。
 - 没做图标排序规则配置，固定按「自己装的 → 车机预装 → 系统组件」分组、组内中文拼音排。
+- **悬浮球面板不能输入文字**：overlay 窗口为了不顶掉下面的应用必须 `FLAG_NOT_FOCUSABLE`，
+  没有焦点就弹不出输入法。要打字（比如搜索）还是用 Activity 坞。
+- 悬浮球挂在「第 1 节选中的那块屏」，换屏要先「关闭」再「开启」。
+- 「返回 / 主页」依赖无障碍服务；个别车机 ROM 会禁止第三方无障碍，那就只能靠应用自带的返回键。
 
 ## 重新构建
 
@@ -221,14 +258,18 @@ C11_KEYSTORE=/path/to/my.keystore C11_KEYSTORE_PASS=****** bash build.sh
 ```
 app/AndroidManifest.xml
 app/res/drawable/ic_launcher.xml
+app/res/values/strings.xml        通知渠道名、无障碍服务说明
+app/res/xml/nav_service.xml       无障碍配置：不读窗口内容
 app/src/com/c11/dock/
-    MainActivity.java     主屏控制面板：选屏、投放、关闭、缩放、筛选、开机自启、侧栏开关
+    MainActivity.java     主屏控制面板：选屏、投放、缩放、筛选、开机自启、侧栏开关、悬浮球、无障碍
     DockActivity.java     副屏上的坞本体（被 launchDisplayId 投过去）
-    DockView.java         坞的界面：时间 + 图标网格（Activity / Presentation 共用）
+    DockView.java         坞的界面：时间 + 图标网格（Activity / Presentation / 悬浮球面板 三处共用）
     AppListLoader.java    读可启动应用列表
     DockLaunch.java       把应用投到指定 display
+    FloatBallService.java 副屏常驻悬浮球：createDisplayContext + overlay 窗口 + 半屏面板
+    NavService.java       只发「返回 / 主页」两个全局动作的无障碍服务
     LocalAdb.java         本机 127.0.0.1:5555 上的极简 adb 客户端（跑 shell 命令）
-    BootReceiver.java     开机自动投放
+    BootReceiver.java     开机自动投放 / 拉起悬浮球
     Displays.java         屏幕枚举与自动选屏
     Prefs.java / Ui.java  偏好与界面小工具
     AppEntry.java
@@ -244,6 +285,21 @@ AOSP `packages/apps/Launcher3` 的 `SecondaryDisplayLauncher`（Apache-2.0）是
 代码里出现的 `com.leapmotor.*` 包名只是**运行时识别本机窗口和权限用的字符串**，纯粹为了互操作
 （就像任务管理器列出进程名），不包含、不复制、不调用任何车厂的代码或私有接口。
 
+### 关于「副屏悬浮球」那个第三方工具
+
+写悬浮球之前，我反编译看过一个同类闭源工具（`com.paopao.floatlauncher`，出自跑跑桌面作者，
+应用名「副屏悬浮球」1.3）。它没有 LICENSE、没有源码、`classes.dex` 里只有一个包名下的 30 个自写类，
+按著作权法默认「保留所有权利」——所以**本项目一行代码都没抄它**，只借它验证了两个事实：
+
+1. `createDisplayContext(display)` + `addView(TYPE_APPLICATION_OVERLAY)` 确实能把窗口挂到副屏上；
+2. 它的启动逻辑也是 `getLaunchIntentForPackage` + `FLAG_ACTIVITY_NEW_TASK` + `setLaunchDisplayId`，
+   说明我们原来的路子没走错，不存在更"高级"的私有方案。
+
+`FloatBallService` / `NavService` 是按 Android 官方文档的公开 API 自己写的，
+结构与参数沿用本项目已有的 `DockView` / `DockLaunch` / `Prefs`，没有复用它的类名、字段、布局数值或字符串。
+它的应用筛选用的是 `ApplicationInfo.flags & FLAG_SYSTEM`（会把 C11 装在 `/system` 里的 QQ 音乐、哔哩哔哩
+误判成系统组件隐藏掉），本项目没用这个做法，仍按 `sourceDir` 分区 + 包名双判。
+
 ## 免责声明
 
 - 这是个**个人自用**项目，与零跑 / Leapmotor 无任何隶属、授权或背书关系。文中出现的车型名仅用于说明适用环境。
@@ -253,6 +309,10 @@ AOSP `packages/apps/Launcher3` 的 `SecondaryDisplayLauncher`（Apache-2.0）是
   必须由你在车机上**亲手点「允许 USB 调试」**才会授权；公钥由 adbd 自己写进 `adb_keys`，
   是 Android 的既定行为，不是漏洞利用。它只执行一条 `appops` 命令，不驻留、不提权、不联网。
 - 不做任何密钥、账号、证书的窃取或复用；App 生成的 RSA 密钥只存在它自己的私有目录里。
+- 「返回 / 主页键」用到的无障碍服务**只调用 `performGlobalAction` 发两个全局动作**，
+  配置里 `canRetrieveWindowContent="false"`、只订阅 `typeWindowStateChanged`：
+  不读取屏幕内容、不监听按键、不接管输入法。不需要时随手在设置里关掉即可。
+- 悬浮球是普通的 `TYPE_APPLICATION_OVERLAY` 前台服务，需要你自己授权「显示在其他应用上层」。
 - 作者不对因使用本项目产生的任何直接或间接损失负责。
 
 ## License

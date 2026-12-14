@@ -35,6 +35,8 @@ public final class MainActivity extends Activity {
     private TextView status;
     private TextView overlayState;
     private TextView barState;
+    private TextView floatState;
+    private TextView navState;
     private boolean barBusy = false;
     private int selected = -1;
     private Presentation pres;
@@ -64,6 +66,8 @@ public final class MainActivity extends Activity {
         refreshDisplays();
         refreshOverlayState();
         refreshBarState();
+        refreshFloatState();
+        refreshNavState();
         if (sRelaunchDock) {
             sRelaunchDock = false;
             status.setText("正在重新投放…");
@@ -238,6 +242,67 @@ public final class MainActivity extends Activity {
         root.addView(barNote);
         root.addView(Ui.space(this, 16));
 
+        root.addView(Ui.text(this, "8. 副屏常驻悬浮球", 13, Ui.DIM));
+        LinearLayout row4 = new LinearLayout(this);
+        row4.setOrientation(LinearLayout.HORIZONTAL);
+        row4.setGravity(Gravity.CENTER_VERTICAL);
+        row4.setPadding(0, Ui.dp(this, 6), 0, 0);
+        row4.addView(Ui.button(this, "开启", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setFloat(true);
+            }
+        }));
+        row4.addView(Ui.button(this, "关闭", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setFloat(false);
+            }
+        }));
+        floatState = Ui.text(this, "", 12, Ui.DIM);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.leftMargin = Ui.dp(this, 12);
+        row4.addView(floatState, flp);
+        root.addView(row4);
+
+        TextView floatNote = Ui.text(this,
+                "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
+                        + "拖到哪儿就记在哪儿。代价是 overlay 抢不到焦点，面板里不能打字——"
+                        + "要输入的时候还是用 Activity 坞。",
+                11, Ui.DIM);
+        floatNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        floatNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        root.addView(floatNote);
+        root.addView(Ui.space(this, 16));
+
+        root.addView(Ui.text(this, "9. 返回 / 主页键", 13, Ui.DIM));
+        LinearLayout row5 = new LinearLayout(this);
+        row5.setOrientation(LinearLayout.HORIZONTAL);
+        row5.setGravity(Gravity.CENTER_VERTICAL);
+        row5.setPadding(0, Ui.dp(this, 6), 0, 0);
+        row5.addView(Ui.button(this, "去开启无障碍", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openNavSettings();
+            }
+        }));
+        navState = Ui.text(this, "", 12, Ui.DIM);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.leftMargin = Ui.dp(this, 12);
+        row5.addView(navState, nlp);
+        root.addView(row5);
+
+        TextView navNote = Ui.text(this,
+                "副屏没有系统导航栏，点开一个应用后没法返回。坞和面板顶部那两个「←」「⌂」"
+                        + "就是靠它发全局动作。这个服务只发这两个动作，不读屏幕内容、不听按键。",
+                11, Ui.DIM);
+        navNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        navNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        root.addView(navNote);
+        root.addView(Ui.space(this, 16));
+
         TextView note = Ui.text(this,
                 "说明\n"
                         + "· 坞是普通 Activity，靠 setLaunchDisplayId 投到副屏；点图标把目标应用投到同一块屏，"
@@ -344,9 +409,74 @@ public final class MainActivity extends Activity {
         }
     }
 
+    // ---------------- 悬浮球 / 无障碍 ----------------
+
+    private void setFloat(boolean on) {
+        if (on) {
+            if (!Settings.canDrawOverlays(this)) {
+                status.setText("先给「显示在其他应用上层」授权（第 6 节的「去授权」），"
+                        + "悬浮球才挂得到副屏上。");
+                return;
+            }
+            Prefs.setFloatBall(this, true);
+            if (selected >= 0) {
+                Prefs.setTargetDisplay(this, selected);
+            }
+            FloatBallService.start(this);
+            status.setText("悬浮球启动中…目标 display " + Prefs.targetDisplay(this)
+                    + "\n副屏上会出现一个蓝色圆球，拖到顺手的位置就行。");
+        } else {
+            Prefs.setFloatBall(this, false);
+            FloatBallService.stop(this);
+            status.setText("悬浮球已关闭。");
+        }
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                refreshFloatState();
+            }
+        }, 800L);
+    }
+
+    private void refreshFloatState() {
+        if (floatState == null) {
+            return;
+        }
+        boolean on = FloatBallService.isRunning();
+        floatState.setText(on ? "运行中" : "未运行");
+        floatState.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
+    }
+
+    private void refreshNavState() {
+        if (navState == null) {
+            return;
+        }
+        boolean on = NavService.enabled(this);
+        navState.setText(on ? "已开启" : "未开启");
+        navState.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
+    }
+
+    private void openNavSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            status.setText("在无障碍列表里找到「副屏坞 · 返回/主页」并开启。\n"
+                    + "开完回来，坞和面板顶部的「←」「⌂」就能用了。");
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Throwable ignored) {
+            }
+            status.setText("这台车机没有无障碍设置页，已跳到应用详情。\n"
+                    + "也可以用 adb 直接开：\n"
+                    + "settings put secure enabled_accessibility_services "
+                    + getPackageName() + "/.NavService\n"
+                    + "settings put secure accessibility_enabled 1");
+        }
+    }
+
     /** 通过本机 adb 通道改 appops，切掉/恢复副屏那条侧栏。 */
-    private void setBar(final boolean hide) {
-        if (barBusy) {
+    private void setBar(final boolean hide) {        if (barBusy) {
             toast("上一个操作还没结束");
             return;
         }
@@ -466,6 +596,18 @@ public final class MainActivity extends Activity {
                     if (v != null) {
                         v.setFilterMode(next);
                         loadAppsInto(v);
+                    }
+                }
+
+                @Override
+                public void onBack() {
+                    dismissPresentation();
+                }
+
+                @Override
+                public void onHome() {
+                    if (!NavService.home()) {
+                        toast("「主页」要先去主界面第 9 节开启无障碍服务");
                     }
                 }
             });

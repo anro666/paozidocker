@@ -1,0 +1,478 @@
+package com.c11.dock;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.display.DisplayManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.util.DisplayMetrics;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/**
+ * 副屏常驻悬浮球。
+ *
+ * 和 DockActivity 的区别：坞是 Activity，跟目标应用抢前台，切走就被盖住、要重新投放；
+ * 这颗球是挂在副屏上的 TYPE_APPLICATION_OVERLAY 窗口，一直浮在应用上面，点开就是应用面板。
+ *
+ * 代价是 overlay 窗口不能抢焦点（抢了就会把下面的应用顶掉），所以面板里不能放输入框、
+ * 弹不出输入法 —— 需要打字的时候还是用 DockActivity。
+ */
+public final class FloatBallService extends Service implements DockView.Callback {
+
+    public static final String ACTION_STOP = "com.c11.dock.FLOAT_STOP";
+    private static final int NOTIF_ID = 1001;
+    private static final String CHANNEL = "float_ball";
+
+    private static volatile boolean running = false;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private WindowManager wm;
+    private Context displayCtx;
+    private Display display;
+    private int displayId = Display.DEFAULT_DISPLAY;
+
+    private View ball;
+    private WindowManager.LayoutParams ballLp;
+    private FrameLayout panel;
+    private WindowManager.LayoutParams panelLp;
+    private DockView dockView;
+    private boolean loading;
+
+    static boolean isRunning() {
+        return running;
+    }
+
+    static void start(Context c) {
+        try {
+            Intent i = new Intent(c, FloatBallService.class);
+            if (Build.VERSION.SDK_INT >= 26) {
+                c.startForegroundService(i);
+            } else {
+                c.startService(i);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static void stop(Context c) {
+        try {
+            c.stopService(new Intent(c, FloatBallService.class));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // ---------------- 生命周期 ----------------
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        Ui.setScale(Prefs.dockScale(this));
+        startForegroundCompat();
+
+        if (!Settings.canDrawOverlays(this)) {
+            toast("没有「显示在其他应用上层」权限。回主界面第 6 节点一下「去授权」。");
+            stopSelf();
+            return;
+        }
+        if (!resolveDisplay()) {
+            stopSelf();
+            return;
+        }
+        if (!buildBall()) {
+            stopSelf();
+            return;
+        }
+        running = true;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        return START_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        closePanel();
+        if (ball != null && wm != null) {
+            try {
+                wm.removeView(ball);
+            } catch (Throwable ignored) {
+            }
+        }
+        ball = null;
+        super.onDestroy();
+    }
+
+    // ---------------- 选屏 ----------------
+
+    private boolean resolveDisplay() {
+        DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if (dm == null) {
+            toast("拿不到 DisplayManager");
+            return false;
+        }
+        int want = Prefs.targetDisplay(this);
+        Display d = want >= 0 ? dm.getDisplay(want) : null;
+        if (d == null) {
+            // 没指定就自动挑第一块非主屏
+            for (Display x : dm.getDisplays()) {
+                if (x.getDisplayId() != Display.DEFAULT_DISPLAY) {
+                    d = x;
+                    break;
+                }
+            }
+        }
+        if (d == null) {
+            d = dm.getDisplay(Display.DEFAULT_DISPLAY);
+        }
+        if (d == null) {
+            toast("找不到可用的屏幕");
+            return false;
+        }
+
+        display = d;
+        displayId = d.getDisplayId();
+        try {
+            displayCtx = displayId == Display.DEFAULT_DISPLAY ? this : createDisplayContext(d);
+        } catch (Throwable t) {
+            // 有些屏不允许第三方往上加窗口，退回主屏，别整个崩掉
+            toast("display " + displayId + " 不允许第三方悬浮窗，已回退到主屏");
+            try {
+                display = dm.getDisplay(Display.DEFAULT_DISPLAY);
+                displayId = Display.DEFAULT_DISPLAY;
+                displayCtx = this;
+            } catch (Throwable t2) {
+                return false;
+            }
+        }
+        wm = (WindowManager) displayCtx.getSystemService(WINDOW_SERVICE);
+        if (wm == null) {
+            toast("拿不到那块屏的 WindowManager");
+            return false;
+        }
+        return true;
+    }
+
+    private int dp(float v) {
+        return Ui.dp(displayCtx == null ? this : displayCtx, v);
+    }
+
+    private void toast(String s) {
+        try {
+            Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // ---------------- 悬浮球 ----------------
+
+    private boolean buildBall() {
+        int size = dp(64);
+
+        TextView v = Ui.text(displayCtx, "坞", 15, Ui.ON_ACCENT);
+        v.setGravity(Gravity.CENTER);
+        v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(Ui.ACCENT);
+        g.setStroke(Math.max(1, dp(1)), 0x66FFFFFF);
+        v.setBackground(g);
+        v.setElevation(dp(6));
+
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                size, size,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        int sx = Prefs.ballX(this);
+        int sy = Prefs.ballY(this);
+        lp.x = sx >= 0 ? sx : dp(24);
+        lp.y = sy >= 0 ? sy : dp(200);
+
+        v.setOnTouchListener(new DragHandler(lp));
+
+        try {
+            wm.addView(v, lp);
+        } catch (Throwable t) {
+            toast("悬浮球加不上去：" + t.getClass().getSimpleName());
+            return false;
+        }
+        ball = v;
+        ballLp = lp;
+        return true;
+    }
+
+    private final class DragHandler implements View.OnTouchListener {
+        private final WindowManager.LayoutParams lp;
+        private float downX;
+        private float downY;
+        private int startX;
+        private int startY;
+        private boolean moved;
+
+        DragHandler(WindowManager.LayoutParams lp) {
+            this.lp = lp;
+        }
+
+        @Override
+        public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    startX = lp.x;
+                    startY = lp.y;
+                    moved = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    int nx = startX + Math.round(e.getRawX() - downX);
+                    int ny = startY + Math.round(e.getRawY() - downY);
+                    if (!moved && (Math.abs(nx - startX) > dp(8) || Math.abs(ny - startY) > dp(8))) {
+                        moved = true;
+                    }
+                    if (moved) {
+                        lp.x = nx;
+                        lp.y = ny;
+                        try {
+                            wm.updateViewLayout(ball, lp);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                    if (moved) {
+                        Prefs.setBallPos(FloatBallService.this, lp.x, lp.y);
+                    } else {
+                        togglePanel();
+                    }
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    if (moved) {
+                        Prefs.setBallPos(FloatBallService.this, lp.x, lp.y);
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
+
+    // ---------------- 应用面板 ----------------
+
+    private void togglePanel() {
+        if (panel != null) {
+            closePanel();
+        } else {
+            openPanel();
+        }
+    }
+
+    private void openPanel() {
+        try {
+            DisplayMetrics dm = new DisplayMetrics();
+            display.getRealMetrics(dm);
+            int w = Math.max(dp(380), dm.widthPixels / 2);
+            int h = Math.max(dp(320), dm.heightPixels - dp(32));
+
+            panel = new FrameLayout(displayCtx);
+            panel.setPadding(dp(10), dp(10), dp(10), dp(10));
+
+            dockView = new DockView(displayCtx, this);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Ui.BG);
+            bg.setCornerRadius(dp(18));
+            dockView.setBackground(bg);
+            dockView.setClipToOutline(true);
+            dockView.setFilterMode(Prefs.filterMode(this));
+            dockView.setFooter("display " + displayId + "  ·  读取应用列表…");
+            panel.addView(dockView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            panelLp = new WindowManager.LayoutParams(
+                    w, h,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    PixelFormat.TRANSLUCENT);
+            panelLp.gravity = Gravity.CENTER;
+
+            wm.addView(panel, panelLp);
+            loadApps();
+        } catch (Throwable t) {
+            panel = null;
+            dockView = null;
+            toast("面板打开失败：" + t.getClass().getSimpleName());
+        }
+    }
+
+    private void closePanel() {
+        if (panel != null && wm != null) {
+            try {
+                wm.removeView(panel);
+            } catch (Throwable ignored) {
+            }
+        }
+        panel = null;
+        dockView = null;
+    }
+
+    private void loadApps() {
+        if (loading) {
+            return;
+        }
+        loading = true;
+        final DockView dv = dockView;
+        final float saved = Ui.scale();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final AppListLoader.Result r = AppListLoader.load(
+                        getApplicationContext(), Prefs.filterMode(FloatBallService.this));
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        loading = false;
+                        if (dv == null || dv != dockView) {
+                            return;
+                        }
+                        try {
+                            Ui.setScale(Prefs.dockScale(FloatBallService.this));
+                            dv.setApps(r.apps);
+                            StringBuilder f = new StringBuilder();
+                            f.append(r.apps.size()).append(" 个应用");
+                            if (r.shownSystem > 0) {
+                                f.append("（").append(r.shownSystem).append(" 个车机自带）");
+                            }
+                            if (r.hidden > 0) {
+                                f.append("  ·  已隐藏 ").append(r.hidden).append(" 个");
+                            }
+                            f.append("  ·  display ").append(displayId);
+                            dv.setFooter(f.toString());
+                        } finally {
+                            Ui.setScale(saved);
+                        }
+                    }
+                });
+            }
+        }, "float-load").start();
+    }
+
+    // ---------------- DockView.Callback ----------------
+
+    @Override
+    public void onLaunch(AppEntry e) {
+        String err = DockLaunch.launch(displayCtx, displayId, e);
+        if (err != null) {
+            toast("启动失败：" + err);
+        } else {
+            closePanel();
+        }
+    }
+
+    @Override
+    public void onRefresh() {
+        loadApps();
+    }
+
+    @Override
+    public void onClose() {
+        closePanel();
+    }
+
+    @Override
+    public void onFilter() {
+        int next = (Prefs.filterMode(this) + 1) % 3;
+        Prefs.setFilterMode(this, next);
+        if (dockView != null) {
+            dockView.setFilterMode(next);
+            loadApps();
+        }
+    }
+
+    @Override
+    public void onBack() {
+        if (!NavService.back()) {
+            toast("「返回」要先去主界面第 8 节开启无障碍服务");
+        }
+    }
+
+    @Override
+    public void onHome() {
+        if (!NavService.home()) {
+            toast("「主页」要先去主界面第 8 节开启无障碍服务");
+        }
+    }
+
+    // ---------------- 前台通知 ----------------
+
+    private void startForegroundCompat() {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    NotificationChannel ch = new NotificationChannel(CHANNEL,
+                            getString(R.string.float_channel), NotificationManager.IMPORTANCE_MIN);
+                    ch.setDescription(getString(R.string.float_channel_desc));
+                    ch.setShowBadge(false);
+                    nm.createNotificationChannel(ch);
+                }
+            }
+            Intent open = new Intent(this, MainActivity.class);
+            PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new Notification.Builder(this, CHANNEL)
+                    .setContentTitle("副屏悬浮球运行中")
+                    .setContentText("点这里回到控制面板")
+                    .setSmallIcon(R.drawable.ic_launcher)
+                    .setContentIntent(pi)
+                    .setOngoing(true)
+                    .build();
+            startForeground(NOTIF_ID, n);
+        } catch (Throwable t) {
+            // 通知起不来（比如 ROM 对小图标挑剔）也要先把前台服务立住，否则会被系统判 ANR
+            try {
+                Notification n2 = new Notification.Builder(this, CHANNEL)
+                        .setContentTitle("副屏悬浮球运行中")
+                        .setSmallIcon(android.R.drawable.ic_menu_view)
+                        .setOngoing(true)
+                        .build();
+                startForeground(NOTIF_ID, n2);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+}

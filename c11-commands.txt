@@ -14,6 +14,13 @@ adb shell appops get com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW
 【直接投坞到副屏】
 adb shell am start --user 10 --display 3 -n com.c11.dock/.DockActivity
 
+【开启「返回 / 主页」用的无障碍服务】（车机没有无障碍设置页时用这个）
+adb shell settings put secure enabled_accessibility_services com.c11.dock/com.c11.dock.NavService
+adb shell settings put secure accessibility_enabled 1
+关掉：
+adb shell settings put secure enabled_accessibility_services ''
+adb shell settings put secure accessibility_enabled 0
+
 【从坞里拉起某个应用（点图标没反应时的备用）】
 adb shell am start --user 10 --display 3 -n 包名/Activity
 

@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- 连本机 127.0.0.1:5555 的 adbd，走 adb shell 权限改 appops（隐藏副屏侧栏） -->
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -49,5 +50,24 @@
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- 副屏常驻悬浮球：overlay 窗口挂在副驾屏上 -->
+        <service
+            android:name=".FloatBallService"
+            android:exported="false" />
+
+        <!-- 只用来发「返回 / 主页」全局动作，不读屏 -->
+        <service
+            android:name=".NavService"
+            android:exported="true"
+            android:label="@string/nav_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/nav_service" />
+        </service>
     </application>
 </manifest>

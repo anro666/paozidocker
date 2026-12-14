@@ -63,4 +63,26 @@ public final class Prefs {
     public static void setFilterMode(Context c, int v) {
         sp(c).edit().putInt("filter", v).apply();
     }
+
+    /** 副屏悬浮球是否常驻。 */
+    public static boolean floatBall(Context c) {
+        return sp(c).getBoolean("float", false);
+    }
+
+    public static void setFloatBall(Context c, boolean v) {
+        sp(c).edit().putBoolean("float", v).apply();
+    }
+
+    /** 悬浮球位置（副屏像素坐标），-1 表示还没拖过。 */
+    public static int ballX(Context c) {
+        return sp(c).getInt("ball_x", -1);
+    }
+
+    public static int ballY(Context c) {
+        return sp(c).getInt("ball_y", -1);
+    }
+
+    public static void setBallPos(Context c, int x, int y) {
+        sp(c).edit().putInt("ball_x", x).putInt("ball_y", y).apply();
+    }
 }

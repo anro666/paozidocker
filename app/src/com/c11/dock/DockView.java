@@ -37,6 +37,13 @@ public final class DockView extends LinearLayout {
 
         /** 点顶部的筛选按钮，切“全部 / 含自带 / 第三方”。 */
         void onFilter();
+
+        /** 副屏没有系统导航栏，这两个键靠无障碍服务发全局动作。 */
+        default void onBack() {
+        }
+
+        default void onHome() {
+        }
     }
 
     public static final String[] FILTER_LABELS = {"仅第三方", "含自带", "全部"};
@@ -79,6 +86,23 @@ public final class DockView extends LinearLayout {
 
         View spacer = new View(ctx);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        header.addView(iconButton("←", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (DockView.this.cb != null) {
+                    DockView.this.cb.onBack();
+                }
+            }
+        }));
+        header.addView(iconButton("⌂", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (DockView.this.cb != null) {
+                    DockView.this.cb.onHome();
+                }
+            }
+        }));
 
         filterBtn = Ui.button(ctx, filterText(Prefs.filterMode(ctx)), new View.OnClickListener() {
             @Override
@@ -137,11 +161,57 @@ public final class DockView extends LinearLayout {
         footer.setText(s == null ? "" : s);
     }
 
+    private TextView iconButton(String glyph, View.OnClickListener l) {
+        TextView tv = Ui.text(getContext(), glyph, 17, Ui.FG);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(Ui.dp(getContext(), 10), Ui.dp(getContext(), 6),
+                Ui.dp(getContext(), 10), Ui.dp(getContext(), 6));
+        Drawable bg = Ui.ripple(getContext());
+        if (bg != null) {
+            tv.setBackground(bg);
+        }
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        tv.setOnClickListener(l);
+        return tv;
+    }
+
+    private List<AppEntry> lastApps;
+
     public void setApps(List<AppEntry> apps) {
+        lastApps = apps;
+        if (getWidth() > 0) {
+            buildGrid();
+        } else {
+            // 还没布局完，等测量出来再算列数（悬浮球面板只有半屏宽）
+            post(new Runnable() {
+                @Override
+                public void run() {
+                    buildGrid();
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        if (w != ow && lastApps != null) {
+            buildGrid();
+        }
+    }
+
+    private void buildGrid() {
         grid.removeAllViews();
 
-        // 用像素算列数，且“最小单元格宽度”也跟着缩放系数走，所以放大后列数会自然减少
-        int widthPx = getResources().getDisplayMetrics().widthPixels;
+        List<AppEntry> apps = lastApps;
+
+        // 列数按“控件自己的宽度”算：坞占满整块副屏，悬浮球面板只有半屏
+        int widthPx = getWidth();
+        if (widthPx <= 0) {
+            widthPx = getResources().getDisplayMetrics().widthPixels;
+        }
+        // 最小单元格宽度也跟着缩放系数走，所以放大后列数会自然减少
         int minCell = Math.max(1, Ui.dp(getContext(), 160));
         int cols = Math.max(3, Math.min(9, widthPx / minCell));
         grid.setColumnCount(cols);
