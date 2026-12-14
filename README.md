@@ -11,7 +11,7 @@
 1.8 起还有第二种形态——**常驻悬浮球**（overlay 挂在副屏上，点开半屏面板），以及**返回 / 主页键**（补副屏没有导航栏的洞）。
 1.9 把球换成圆形图标，并加了**大小 / 透明度**两行档位，同时修掉「`⌂` 按了变全黑」。
 1.11 起图标可以**换成你自己的图片**（圆形取景 + 缩放，换过的留历史），1.12 起悬浮球面板支持**毛玻璃背景**。
-1.13 面板多了**全屏 / 缩小**（全屏后仍是毛玻璃）、玻璃可染**黑 / 白**两色，主界面左侧一列按钮「应用坞投屏设置 / 悬浮球设置 / 请作者吃根棒棒糖」，点哪个只显示哪一栏，顶部直接标出开源地址。
+1.13 面板多了**全屏 / 缩小**（全屏后仍是毛玻璃）、玻璃可染**黑 / 白**两色，1.14 把悬浮窗 / 无障碍授权也搬进了 App（车机屏蔽系统设置页时走本机 adb），1.14 把悬浮窗 / 无障碍授权也搬进了 App（车机屏蔽系统设置页时走本机 adb），主界面左侧一列按钮「应用坞投屏设置 / 悬浮球设置 / 请作者吃根棒棒糖」，点哪个只显示哪一栏，顶部直接标出开源地址。
 （只有「隐藏右侧侧栏」这一项要往别的包上改 appops，App 会自己连本机 adbd 拿到 shell 权限，见「App 内建的 adb 通道」。）
 
 > **兼容性**
@@ -200,6 +200,42 @@ pm.getLaunchIntentForPackage("com.leapmotor.copilotshowapp")   // 副驾屏界�
 - 「4. 副屏坞缩放」：只影响副屏上的坞（改完自动关掉再重新投放）
 
 各有 1.5× / 2.0× / 2.5× / 3.0× 四档。缩放也影响网格列数（放大 → 列数减少）。
+
+### 悬浮窗 / 无障碍授权：系统页被屏蔽时走 adb（1.14）
+
+有的车机把 `ACTION_MANAGE_OVERLAY_PERMISSION`（显示在其他应用上层）和
+`ACTION_ACCESSIBILITY_SETTINGS`（无障碍）这两个系统页都拦掉了，点「系统页」只弹一句
+「您的车辆不支持此功能」。1.14 起这两项都能在 App 里直接走本机 adb 完成，按钮就在对应那一行：
+
+| 项目 | adb 命令 | 判定成功的依据 |
+|---|---|---|
+| 悬浮窗 | `appops set <包> SYSTEM_ALERT_WINDOW allow` | `Settings.canDrawOverlays()` 变 true，状态标「已授权」 |
+| 无障碍 | `settings put secure enabled_accessibility_services "<包>/<包>.NavService"` + `settings put secure accessibility_enabled 1` | `NavService.enabled()` 变 true，状态标「已开启」 |
+
+这两样都是**按用户存**的：appops 和 secure settings 各 user 一份，而这套 UI 跑在副驾那个 user 上。
+所以 App 会依次试「当前用户 → `--user 10` → `--user 0`」，哪一次让状态真的变过来就算成功，
+失败时把 adbd 的原始输出打出来，方便拿同一条命令去电脑上复核。
+
+授权本身没被绕过：动的还是系统那两个开关，只是不再依赖那个被 ROM 藏起来的设置页。
+前提仍是要先在车机上允许一次 USB 调试（勾「始终允许」），通道走 127.0.0.1:5555 回环。
+
+### 悬浮窗 / 无障碍授权：系统页被屏蔽时走 adb（1.14）
+
+有的车机把 `ACTION_MANAGE_OVERLAY_PERMISSION`（显示在其他应用上层）和
+`ACTION_ACCESSIBILITY_SETTINGS`（无障碍）这两个系统页都拦掉了，点「系统页」只弹一句
+「您的车辆不支持此功能」。1.14 起这两项都能在 App 里直接走本机 adb 完成，按钮就在对应那一行：
+
+| 项目 | adb 命令 | 判定成功的依据 |
+|---|---|---|
+| 悬浮窗 | `appops set <包> SYSTEM_ALERT_WINDOW allow` | `Settings.canDrawOverlays()` 变 true，状态标「已授权」 |
+| 无障碍 | `settings put secure enabled_accessibility_services "<包>/<包>.NavService"` + `settings put secure accessibility_enabled 1` | `NavService.enabled()` 变 true，状态标「已开启」 |
+
+这两样都是**按用户存**的：appops 和 secure settings 各 user 一份，而这套 UI 跑在副驾那个 user 上。
+所以 App 会依次试「当前用户 → `--user 10` → `--user 0`」，哪一次让状态真的变过来就算成功，
+失败时把 adbd 的原始输出打出来，方便拿同一条命令去电脑上复核。
+
+授权本身没被绕过：动的还是系统那两个开关，只是不再依赖那个被 ROM 藏起来的设置页。
+前提仍是要先在车机上允许一次 USB 调试（勾「始终允许」），通道走 127.0.0.1:5555 回环。
 
 ## 副屏右侧那条侧栏（24 款 C11 8295 实测；其他车型未验证）
 
@@ -393,7 +429,7 @@ AOSP `packages/apps/Launcher3` 的 `SecondaryDisplayLauncher`（Apache-2.0）是
 | ![支付宝收款码](docs/pay_alipay.png) | ![微信收款码](docs/pay_wechat.png) |
 
 App 里也有同一个入口：主界面左侧第三个按钮**「请作者吃根棒棒糖」**，点进去就是支付宝 / 微信两张码
-（缩成小图直接摆在页面上，不弹窗、不做放大）。
+（232×316dp 直接摆在页面上，不弹窗、不做点击放大）。
 另外 App 顶部写着一行「本项目完全开源：https://github.com/anro666/paozidocker 欢迎各位提建议」，点它直接开浏览器
 （车机没装浏览器时会自动把地址复制到剪贴板）。
 

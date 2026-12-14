@@ -5,6 +5,7 @@ import android.app.ActivityOptions;
 import android.app.AppOpsManager;
 import android.app.Presentation;
 import android.content.Context;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -283,7 +284,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 打赏页：两张收款码，缩成小图直接摆在页面上，不做放大。 */
+    /** 打赏页：两张收款码直接摆在页面上（比原来大一倍），不做点击放大。 */
     private View donateBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -292,11 +293,11 @@ public final class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(payCard(R.drawable.pay_alipay, "支付宝", 116, 158));
+        row.addView(payCard(R.drawable.pay_alipay, "支付宝", 232, 316));
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         gap.leftMargin = Ui.dp(this, 16);
-        row.addView(payCard(R.drawable.pay_wechat, "微信", 116, 158), gap);
+        row.addView(payCard(R.drawable.pay_wechat, "微信", 232, 316), gap);
         box.addView(row);
 
         TextView note = Ui.text(this,
@@ -410,7 +411,13 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         olp.leftMargin = Ui.dp(this, 12);
         row2.addView(overlayState, olp);
-        row2.addView(Ui.button(this, "去授权", new View.OnClickListener() {
+        row2.addView(Ui.button(this, "adb 授权", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                adbAllowOverlay();
+            }
+        }));
+        row2.addView(Ui.button(this, "系统页", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openOverlaySettings();
@@ -460,7 +467,13 @@ public final class MainActivity extends Activity {
         row5.setOrientation(LinearLayout.HORIZONTAL);
         row5.setGravity(Gravity.CENTER_VERTICAL);
         row5.setPadding(0, Ui.dp(this, 6), 0, 0);
-        row5.addView(Ui.button(this, "去开启无障碍", new View.OnClickListener() {
+        row5.addView(Ui.button(this, "adb 开启", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                adbEnableA11y();
+            }
+        }));
+        row5.addView(Ui.button(this, "系统页", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 openNavSettings();
@@ -1330,6 +1343,140 @@ public final class MainActivity extends Activity {
             } catch (Throwable ignored) {
             }
         }
+    }
+
+
+    /**
+     * 用本机 adb 通道直接给悬浮窗授权：`appops set <包> SYSTEM_ALERT_WINDOW allow`。
+     *
+     * 车机的「显示在其他应用上层」设置页被 ROM 拦掉（提示「您的车辆不支持此功能」）时走这条 ——
+     * 动的还是同一个系统开关，权限仍然记在本应用的 appop 上，不是绕过系统。
+     *
+     * appops 是按用户存的，而这套 UI 跑在副驾那个 user 上，所以依次试「当前用户 / user 10 / user 0」，
+     * 哪一次能让 canDrawOverlays() 变 true 就算成功。
+     */
+    private void adbAllowOverlay() {
+        final String pkg = getPackageName();
+        status.setText("正在连本机 adb 给悬浮窗授权…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String[] users = {"", "--user 10", "--user 0"};
+                String okCmd = null;
+                String lastOut = "";
+                String lastCmd = "";
+                for (String u : users) {
+                    String cmd = "appops set " + (u.length() == 0 ? "" : u + " ")
+                            + pkg + " SYSTEM_ALERT_WINDOW allow";
+                    LocalAdb.Result r = LocalAdb.shell(getApplicationContext(), cmd);
+                    lastCmd = cmd;
+                    lastOut = r.output;
+                    if (!r.ok) {
+                        break;
+                    }
+                    try {
+                        Thread.sleep(500L);
+                    } catch (InterruptedException ignored) {
+                    }
+                    boolean granted = false;
+                    try {
+                        granted = Settings.canDrawOverlays(MainActivity.this);
+                    } catch (Throwable ignored) {
+                    }
+                    if (granted) {
+                        okCmd = cmd;
+                        break;
+                    }
+                }
+                final String fOk = okCmd;
+                final String fOut = lastOut;
+                final String fCmd = lastCmd;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshOverlayState();
+                        if (fOk != null) {
+                            status.setText("悬浮窗已授权。\n" + fOk
+                                    + "\n切到左边「悬浮球设置」点「开启」，副屏上就有球了。");
+                        } else if (fOut != null && fOut.length() > 0 && fOut.contains("Exception")) {
+                            status.setText("adb 通道出错：" + fOut);
+                        } else {
+                            status.setText("命令发出去了，但系统仍判未授权。\n"
+                                    + (fOut.length() == 0 ? "adbd 无报错" : fOut) + "\n"
+                                    + "试过的最后一条：" + fCmd + "\n"
+                                    + "可以在电脑上执行同一条命令再确认一次。");
+                        }
+                    }
+                });
+            }
+        }, "adb-overlay").start();
+    }
+
+    /**
+     * 用本机 adb 开无障碍：把本应用的服务塞进该 user 的 enabled_accessibility_services，
+     * 再把总开关置 1。设置页被 ROM 拦掉时走这条，效果和在设置里手动打开一样。
+     */
+    private void adbEnableA11y() {
+        status.setText("正在连本机 adb 开启无障碍…");
+        final String comp = new ComponentName(this, NavService.class).flattenToString();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                LocalAdb.Result r1 = LocalAdb.shell(getApplicationContext(),
+                        "settings get secure enabled_accessibility_services");
+                String cur = r1.ok ? r1.output.trim() : "";
+                if ("null".equalsIgnoreCase(cur)) {
+                    cur = "";
+                }
+                String list = cur.contains(comp) ? cur
+                        : (cur.length() == 0 ? comp : comp + ":" + cur);
+                String[] users = {"", "--user 10", "--user 0"};
+                boolean ok = false;
+                String lastOut = "";
+                String usedCmd = "";
+                for (String u : users) {
+                    String pre = u.length() == 0 ? "" : u + " ";
+                    String cmd = "settings " + pre + "put secure enabled_accessibility_services \""
+                            + list + "\"; settings " + pre + "put secure accessibility_enabled 1";
+                    LocalAdb.Result r = LocalAdb.shell(getApplicationContext(), cmd);
+                    lastOut = r.output;
+                    usedCmd = cmd;
+                    if (!r.ok) {
+                        break;
+                    }
+                    try {
+                        Thread.sleep(900L);
+                    } catch (InterruptedException ignored) {
+                    }
+                    if (NavService.enabled(MainActivity.this)) {
+                        ok = true;
+                        break;
+                    }
+                }
+                final boolean fOk = ok;
+                final String fOut = lastOut;
+                final String fCmd = usedCmd;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshNavState();
+                        if (fOk) {
+                            status.setText("无障碍已开启（" + comp + "）。\n"
+                                    + "面板顶部的「←」「⌂」现在能用了。");
+                        } else if (fOut.length() > 0) {
+                            status.setText("adb 开启无障碍失败：\n" + fOut
+                                    + "\n最后一条：" + fCmd);
+                        } else {
+                            status.setText("设置写进去了，但服务还没连上。\n"
+                                    + "等几秒看上面「已开启 / 未开启」；仍不行就重启一次车机，"
+                                    + "或用命令行确认：\n"
+                                    + "adb shell settings put secure enabled_accessibility_services \""
+                                    + comp + "\"");
+                        }
+                    }
+                });
+            }
+        }, "adb-a11y").start();
     }
 
     private void toast(String s) {
