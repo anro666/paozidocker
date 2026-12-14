@@ -66,7 +66,8 @@ am start --user 10 --display 3 -n com.feiniu.music/com.feiniu.music.MainActivity
 ## 安装
 
 自行下载 APK 装到车机上：到 [Releases](https://github.com/anro666/paozidocker/releases) 下载最新的
-`paozidocker.apk`，拷进车机（U 盘、车机文件管理器、手机传都行），点开安装即可。
+文件名带版本号（例如 `paozidocker-1.17.apk`），拷进车机（U 盘、车机文件管理器、手机传都行），点开安装即可。
+同一个签名密钥签名，装新版会直接覆盖旧版，悬浮球设置和图标历史都保留。
 
 装完如果车机应用列表里看不到它：
 

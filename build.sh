@@ -13,6 +13,11 @@ APP="$ROOT/app"
 MIN_SDK=26
 TARGET_SDK=32
 
+# 版本号只在这里改一处：产物名带版本，装过哪个版本一眼能看出来
+VER_CODE=18
+VER_NAME="1.17"
+APK="$ROOT/paozidocker-$VER_NAME.apk"
+
 for f in "$BT/aapt2.exe" "$AJAR"; do
   [ -f "$f" ] || { echo "缺少: $f"; exit 1; }
 done
@@ -35,8 +40,8 @@ echo "[2/6] 链接资源 + 生成 AndroidManifest"
   --java "$OUT/gen" \
   --min-sdk-version $MIN_SDK \
   --target-sdk-version $TARGET_SDK \
-  --version-code 18 \
-  --version-name "1.17"
+  --version-code $VER_CODE \
+  --version-name "$VER_NAME"
 
 echo "[3/6] javac"
 find app/src build/gen -name '*.java' > build/sources.txt
@@ -86,8 +91,8 @@ fi
 java -jar "$BT/lib/apksigner.jar" sign \
   --ks "$KS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
   --ks-key-alias dock --min-sdk-version $MIN_SDK \
-  --out "$ROOT/paozidocker.apk" "$OUT/aligned.apk"
+  --out "$APK" "$OUT/aligned.apk"
 
-java -jar "$BT/lib/apksigner.jar" verify --print-certs "$ROOT/paozidocker.apk" | head -4
+java -jar "$BT/lib/apksigner.jar" verify --print-certs "$APK" | head -4
 echo
-echo "完成: $ROOT/paozidocker.apk  ($(du -h "$ROOT/paozidocker.apk" | cut -f1))"
+echo "完成: $APK  ($(du -h "$APK" | cut -f1))"
