@@ -1,15 +1,16 @@
-# 零跑副屏Docker · c11-dock
+# 狍子异屏悬浮应用坞 · paozidocker
 
 ![Android 12](https://img.shields.io/badge/Android-12%20%2F%20SDK%2032-brightgreen)
 ![minSdk 26](https://img.shields.io/badge/minSdk-26-blue)
 ![no root](https://img.shields.io/badge/root-not%20required-success)
 ![license MIT](https://img.shields.io/badge/license-MIT-black)
-[![release](https://img.shields.io/github/v/release/anro666/c11-dock?label=download%20apk)](https://github.com/anro666/c11-dock/releases/latest)
+[![release](https://img.shields.io/github/v/release/anro666/paozidocker?label=download%20apk)](https://github.com/anro666/paozidocker/releases/latest)
 
 零跑车机的**副屏应用坞**：把一块应用图标网格投到副驾屏（display 3），点图标就在副屏上打开那个应用。
 投放和启动应用全程 AOSP 公开 API，不需要 root、不需要电脑、不需要系统签名。
 1.8 起还有第二种形态——**常驻悬浮球**（overlay 挂在副屏上，点开半屏面板），以及**返回 / 主页键**（补副屏没有导航栏的洞）。
 1.9 把球换成圆形图标，并加了**大小 / 透明度**两行档位，同时修掉「`⌂` 按了变全黑」。
+1.11 起图标可以**换成你自己的图片**（圆形取景 + 缩放，换过的留历史），1.12 起悬浮球面板支持**毛玻璃背景**。
 （只有「隐藏右侧侧栏」这一项要往别的包上改 appops，App 会自己连本机 adbd 拿到 shell 权限，见「App 内建的 adb 通道」。）
 
 > **兼容性**
@@ -61,8 +62,8 @@ am start --user 10 --display 3 -n com.feiniu.music/com.feiniu.music.MainActivity
 
 ## 安装
 
-自行下载 APK 装到车机上：到 [Releases](https://github.com/anro666/c11-dock/releases) 下载最新的
-`c11-dock.apk`，拷进车机（U 盘、车机文件管理器、手机传都行），点开安装即可。
+自行下载 APK 装到车机上：到 [Releases](https://github.com/anro666/paozidocker/releases) 下载最新的
+`paozidocker.apk`，拷进车机（U 盘、车机文件管理器、手机传都行），点开安装即可。
 
 装完如果车机应用列表里看不到它：
 
@@ -72,7 +73,7 @@ adb shell pm install-existing --user 10 com.c11.dock
 
 ## 使用
 
-1. 在主屏打开「零跑副屏Docker」。
+1. 在主屏打开「狍子异屏悬浮应用坞」。
 2. 列表里选中 `display 3`（默认会自动选中副驾屏）。
 3. 点那条通栏的蓝色「投到所选屏」按钮。
 4. 副屏出现坞 → 点任意图标，该应用就在副屏打开。
@@ -96,8 +97,16 @@ adb shell pm install-existing --user 10 com.c11.dock
 
 两者互不影响，可以同时开。悬浮球是前台服务（有常驻通知），开机时如果它是开着的会自动拉起。
 
-球的样子就是一个圆形图标（`res/drawable-nodpi/ball.png`，256×256，圆形遮罩 + 一圈细描边），
-紧挨着开关下面有两行档位：
+球的样子**可以由你自己换**（1.11 起）：「图标」那行点「选择图片」，走的是系统文件管理
+（`ACTION_OPEN_DOCUMENT`，不需要存储权限），选完先进入**圆形取景**——拖动图片移动位置、
+拖滑块或双指缩放，圆里的内容就是球上最终看到的，四个角会被裁掉。点「用这张图」才落盘。
+
+换过的图都留在 `files/ball_icons/` 里，界面下面那条圆形缩略带就是历史：点一下切回去、
+长按删掉，最多留 12 张（超了自动删最老的）。「恢复默认」只清当前选择、并不删历史，
+随时能点回来。没换过的时候用的是内置图标（`res/drawable-nodpi/ball.png`，256×256，
+圆形遮罩 + 一圈细描边）。
+
+紧挨着开关下面有两行档位（跟图标互不影响）：
 
 | 档位 | 值 | 说明 |
 |---|---|---|
@@ -105,9 +114,34 @@ adb shell pm install-existing --user 10 com.c11.dock
 | 透明 | 100% / 85% / 70% / 50% | 走窗口的 `LayoutParams.alpha`，连描边一起变淡 |
 
 点完立刻生效（服务收到 `ACTION_REFRESH` 就地 `updateViewLayout`），位置不丢、不用重开。
+换图标也走同一条路：球就地换成新图，不用重启服务、位置不动。
 
 悬浮球的位置记在 `Prefs` 里，拖动不会跳。如果这块屏不允许第三方悬浮窗，
 会 toast 一句然后回退到主屏，不会整个挂掉。
+
+### 面板的毛玻璃（1.12）
+
+点开球弹出的那块面板，背景默认是**毛玻璃**：窗口加 `FLAG_BLUR_BEHIND` +
+`setBlurBehindRadius(22dp)`，让系统把面板身后的应用模糊掉（Android 12 的跨窗口模糊）。
+
+```java
+lp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+lp.setBlurBehindRadius(dp(22));
+```
+
+这条只在系统开了 `window_blur` 时有效。ROM 关掉了这个特性的话，flag 会被**静默忽略**——
+不报错、不影响任何功能，看起来就是一块半透明纯色。所以主界面这一行会直接标出
+「系统支持模糊 / 系统未开模糊」，也可以手动切成「纯色」（`0xB8` → `0xFF` 不透明）。
+
+想通过 adb 确认 / 打开：
+
+```bash
+adb shell settings get global window_blur_enabled        # 1 = 开
+adb shell settings put global window_blur_enabled 1      # 打开（部分 ROM 需要重启 SystemUI）
+```
+
+> 毛玻璃是**窗口 flag**，改完不能就地换，得重建窗口：App 里改这个设置后，已经开着的面板会
+> 自动收起，再点球就是新样式。大小 / 透明度不受影响，仍然是就地 `updateViewLayout`。
 
 ### 返回 / 主页键
 
@@ -309,6 +343,9 @@ app/src/com/c11/dock/
     AppListLoader.java    读可启动应用列表
     DockLaunch.java       把应用投到指定 display
     FloatBallService.java 副屏常驻悬浮球：createDisplayContext + overlay 窗口 + 半屏面板
+    BallIcon.java         自定义图标：解码 / 存 PNG / 历史列表与清理（files/ball_icons/）
+    CircleCropView.java   圆形取景控件：拖动平移、双指或滑块缩放、按圆渲染出正方形
+    IconCropActivity.java 取景界面：确认后存图并设为当前
     NavService.java       「返回」发全局动作；「主页」改成拉回副驾屏自己的默认界面
     LocalAdb.java         本机 127.0.0.1:5555 上的极简 adb 客户端（跑 shell 命令）
     BootReceiver.java     开机自动投放 / 拉起悬浮球

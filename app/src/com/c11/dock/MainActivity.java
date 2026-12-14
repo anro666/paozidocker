@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -17,11 +19,14 @@ import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.List;
 import java.util.Locale;
 
@@ -37,6 +42,10 @@ public final class MainActivity extends Activity {
     private TextView barState;
     private TextView floatState;
     private TextView navState;
+    private TextView iconState;
+    /** 选图 → 圆形取景两步的请求码。 */
+    private static final int REQ_PICK_ICON = 4101;
+    private static final int REQ_CROP_ICON = 4102;
     private boolean barBusy = false;
     private int selected = -1;
     private Presentation pres;
@@ -105,7 +114,7 @@ public final class MainActivity extends Activity {
         root.setPadding(Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 28));
         sc.addView(root);
 
-        root.addView(Ui.title(this, "零跑副屏Docker", 24));
+        root.addView(Ui.title(this, "狍子异屏悬浮应用坞", 24));
         TextView sub = Ui.text(this, "选一块屏，把应用坞投上去；坞里点图标就在那块屏打开。", 13, Ui.DIM);
         sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
         root.addView(sub);
@@ -277,10 +286,15 @@ public final class MainActivity extends Activity {
 
         root.addView(ballLookRow("大小", new int[]{96, 128, 160, 200}, Prefs.ballSize(this), true));
         root.addView(ballLookRow("透明", new int[]{100, 85, 70, 50}, Prefs.ballAlpha(this), false));
+        root.addView(ballIconRow());
+        root.addView(ballHistoryRow());
+        root.addView(panelBgRow());
 
         TextView floatNote = Ui.text(this,
                 "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
                         + "拖到哪儿就记在哪儿；上面两行改它的大小和透明度，点完立刻生效、位置不丢。"
+                        + "「图标」那行可以换成你自己的图片：选完会进圆形取景，拖动、缩放决定露出哪块；"
+                        + "换过的图都留在下面，点一下就切回去。"
                         + "代价是 overlay 抢不到焦点，面板里不能打字——要输入的时候还是用 Activity 坞。",
                 11, Ui.DIM);
         floatNote.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -713,8 +727,226 @@ public final class MainActivity extends Activity {
         recreate();
     }
 
-    private View scaleRow(final boolean dock, float cur) {
+    // ---------------- 悬浮球图标 ----------------
+
+    /** 图标一行：选图 / 恢复默认 + 当前状态。 */
+    private View ballIconRow() {
+        boolean custom = BallIcon.hasCurrent(this);
         LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 8), 0, 0);
+        row.addView(Ui.text(this, "图标", 11, Ui.DIM), new LinearLayout.LayoutParams(
+                Ui.dp(this, 38), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(Ui.button(this, "选择图片", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickIcon();
+            }
+        }));
+        row.addView(Ui.button(this, "恢复默认", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                resetIcon();
+            }
+        }));
+        iconState = Ui.text(this, custom ? "自定义" : "内置", 11, custom ? 0xFF4CAF50 : Ui.DIM);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.leftMargin = Ui.dp(this, 10);
+        row.addView(iconState, ilp);
+        return row;
+    }
+
+    /** 历史图标：横向一条圆形缩略图，点一下切过去，长按删掉。 */
+    private View ballHistoryRow() {
+        List<File> hist = BallIcon.history(this);
+        if (hist.isEmpty()) {
+            TextView none = Ui.text(this,
+                    "换过的图标会留在这条里，点一下就能切回去（长按删除），最多留 "
+                            + BallIcon.MAX_KEEP + " 张。", 11, Ui.DIM);
+            none.setPadding(0, Ui.dp(this, 10), 0, 0);
+            return none;
+        }
+
+        String cur = Prefs.ballIcon(this);
+        HorizontalScrollView sc = new HorizontalScrollView(this);
+        sc.setHorizontalScrollBarEnabled(false);
+        sc.setClipToPadding(false);
+        sc.setPadding(0, Ui.dp(this, 10), 0, 0);
+
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        int side = Ui.dp(this, 52);
+        for (final File f : hist) {
+            Bitmap bmp = BallIcon.decodeFile(f, Math.max(96, side * 2));
+            if (bmp == null) {
+                continue;   // 文件坏了就当它不存在，别让一行图裂开
+            }
+            boolean on = f.getName().equals(cur);
+
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(bmp);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(0xFF1B222C);
+            int ring = Math.max(2, Ui.dp(this, 2));
+            bg.setStroke(ring, on ? Ui.ACCENT : 0x33FFFFFF);
+            iv.setBackground(bg);
+            iv.setClipToOutline(true);
+            iv.setPadding(ring, ring, ring, ring);
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(side, side);
+            lp.rightMargin = Ui.dp(this, 10);
+            iv.setLayoutParams(lp);
+            iv.setClickable(true);
+            iv.setFocusable(true);
+            iv.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    useIcon(f);
+                }
+            });
+            iv.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    deleteIcon(f);
+                    return true;
+                }
+            });
+            strip.addView(iv);
+        }
+        sc.addView(strip);
+        return sc;
+    }
+
+    /** 面板背景：毛玻璃（模糊身后的应用）/ 半透明纯色。ROM 没开模糊时直说。 */
+    private View panelBgRow() {
+        final boolean glass = Prefs.panelGlass(this);
+        final boolean supported = FloatBallService.blurSupported(this);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 8), 0, 0);
+        row.addView(Ui.text(this, "面板", 11, Ui.DIM), new LinearLayout.LayoutParams(
+                Ui.dp(this, 38), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(Ui.chip(this, "毛玻璃", glass, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                applyPanelGlass(true);
+            }
+        }));
+        row.addView(Ui.chip(this, "纯色", !glass, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                applyPanelGlass(false);
+            }
+        }));
+        TextView st = Ui.text(this, supported ? "系统支持模糊" : "系统未开模糊", 11,
+                supported ? Ui.DIM : 0xFFFFA726);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stlp.leftMargin = Ui.dp(this, 10);
+        row.addView(st, stlp);
+        return row;
+    }
+
+    private void applyPanelGlass(boolean glass) {
+        Prefs.setPanelGlass(this, glass);
+        if (glass && !FloatBallService.blurSupported(this)) {
+            sPendingStatus = "面板背景已设为毛玻璃，但这台车机没开跨窗口模糊（window_blur），"
+                    + "实际会是半透明纯色。";
+            recreate();
+            return;
+        }
+        if (FloatBallService.isRunning()) {
+            try {
+                Intent i = new Intent(this, FloatBallService.class);
+                i.setAction(FloatBallService.ACTION_REFRESH);
+                startService(i);
+            } catch (Throwable ignored) {
+            }
+        }
+        sPendingStatus = "面板背景：" + (glass ? "毛玻璃" : "纯色") + "，再点开悬浮球就是这个样子。";
+        recreate();
+    }
+
+    private void pickIcon() {        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        try {
+            startActivityForResult(i, REQ_PICK_ICON);
+            status.setText("选一张图片…会先进圆形取景，拖动 / 缩放决定露出哪块，确认后才生效。");
+            return;
+        } catch (Throwable ignored) {
+            // 有的车机没装 DocumentsUI，退回老接口
+        }
+        Intent g = new Intent(Intent.ACTION_GET_CONTENT);
+        g.setType("image/*");
+        try {
+            startActivityForResult(g, REQ_PICK_ICON);
+            status.setText("选一张图片…会先进圆形取景，拖动 / 缩放决定露出哪块，确认后才生效。");
+        } catch (Throwable t) {
+            status.setText("这台车机没有可用的选图界面。\n"
+                    + "可以先用电脑把图片推进去，再从这里选：\n"
+                    + "adb push 图片.png /sdcard/Download/");
+        }
+    }
+
+    private void useIcon(File f) {
+        if (BallIcon.use(this, f)) {
+            pushBallLook("已切到这张图标");
+        } else {
+            status.setText("这张图已经不在了，刷新一下列表。");
+        }
+    }
+
+    private void deleteIcon(File f) {
+        boolean wasCurrent = f.getName().equals(Prefs.ballIcon(this));
+        BallIcon.remove(this, f);
+        pushBallLook(wasCurrent ? "已删除这张图标，回到内置图标" : "已删除这张图标");
+    }
+
+    private void resetIcon() {
+        if (!BallIcon.hasCurrent(this)) {
+            status.setText("现在用的就是内置图标。");
+            return;
+        }
+        BallIcon.clearCurrent(this);
+        pushBallLook("已回到内置图标（历史还留着，随时点回来）");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_ICON) {
+            Uri uri = (data == null) ? null : data.getData();
+            if (resultCode != RESULT_OK || uri == null) {
+                status.setText("没选图片，图标没变。");
+                return;
+            }
+            Intent crop = new Intent(this, IconCropActivity.class);
+            crop.putExtra(IconCropActivity.EXTRA_URI, uri);
+            try {
+                startActivityForResult(crop, REQ_CROP_ICON);
+            } catch (Throwable t) {
+                status.setText("打开取景界面失败：" + t.getClass().getSimpleName());
+            }
+            return;
+        }
+        if (requestCode == REQ_CROP_ICON) {
+            if (resultCode == RESULT_OK) {
+                pushBallLook("悬浮球图标已换成你选的图片");
+            } else {
+                status.setText("没保存，图标没变。");
+            }
+        }
+    }
+
+    private View scaleRow(final boolean dock, float cur) {        LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, Ui.dp(this, 6), 0, 0);

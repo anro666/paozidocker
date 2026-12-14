@@ -42,6 +42,14 @@
             android:resizeableActivity="true"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
 
+        <!-- 圆形取景：选完图后框一下再落盘 -->
+        <activity
+            android:name=".IconCropActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="悬浮球图标"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

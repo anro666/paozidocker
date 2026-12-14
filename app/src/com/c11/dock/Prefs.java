@@ -105,4 +105,23 @@ public final class Prefs {
     public static void setBallAlpha(Context c, int percent) {
         sp(c).edit().putInt("ball_alpha", percent).apply();
     }
+
+    /** 当前用的自定义图标文件名（存在 files/ball_icons/ 下）；空串表示用内置图标。 */
+    public static String ballIcon(Context c) {
+        String v = sp(c).getString("ball_icon", "");
+        return v == null ? "" : v;
+    }
+
+    public static void setBallIcon(Context c, String name) {
+        sp(c).edit().putString("ball_icon", name == null ? "" : name).apply();
+    }
+
+    /** 悬浮球面板背景：true = 毛玻璃（模糊身后的应用），false = 纯色。 */
+    public static boolean panelGlass(Context c) {
+        return sp(c).getBoolean("panel_glass", true);
+    }
+
+    public static void setPanelGlass(Context c, boolean v) {
+        sp(c).edit().putBoolean("panel_glass", v).apply();
+    }
 }

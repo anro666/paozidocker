@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -56,10 +57,13 @@ public final class FloatBallService extends Service implements DockView.Callback
     private int displayId = Display.DEFAULT_DISPLAY;
 
     private View ball;
+    private ImageView ballIcon;
     private WindowManager.LayoutParams ballLp;
     private FrameLayout panel;
     private WindowManager.LayoutParams panelLp;
     private DockView dockView;
+    /** 面板建的时候用的毛玻璃设置，改过就要重建窗口（flag 不能事后改）。 */
+    private boolean panelGlassOn;
     private boolean loading;
 
     static boolean isRunning() {
@@ -211,10 +215,11 @@ public final class FloatBallService extends Service implements DockView.Callback
         dressBall(v, size);
 
         ImageView icon = new ImageView(displayCtx);
-        icon.setImageResource(R.drawable.ball);
         icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
         v.addView(icon, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ballIcon = icon;
+        loadIcon(size);
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 size, size,
@@ -270,6 +275,55 @@ public final class FloatBallService extends Service implements DockView.Callback
         }
     }
 
+    /**
+     * 球面上那张图：用户自己选过就用他的，没有就用内置的那张。
+     * 主界面换完图会发 ACTION_REFRESH，走这条重新读一遍。
+     */
+    private void loadIcon(int size) {
+        if (ballIcon == null) {
+            return;
+        }
+        Bitmap custom = BallIcon.loadCurrent(this, Math.max(128, size * 2));
+        if (custom != null) {
+            ballIcon.setImageBitmap(custom);
+        } else {
+            ballIcon.setImageResource(R.drawable.ball);
+        }
+    }
+
+    /**
+     * 面板背景的毛玻璃：Android 12 的跨窗口模糊（`FLAG_BLUR_BEHIND` + `setBlurBehindRadius`）。
+     * 系统把 `window_blur` 关掉了的话这个 flag 会被直接忽略 —— 不报错、不影响功能，
+     * 只是看起来是半透明纯色，所以调用方也不用检测，界面里只标「系统支持 / 不支持」。
+     */
+    private void applyBlur(WindowManager.LayoutParams lp, boolean on) {
+        if (!on || Build.VERSION.SDK_INT < 31) {
+            return;
+        }
+        try {
+            if (!blurSupported(this)) {
+                return;
+            }
+            lp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+            lp.setBlurBehindRadius(dp(22));
+        } catch (Throwable ignored) {
+            // 个别 ROM 删了这几个符号，反射失败就当没开
+        }
+    }
+
+    /** 这台机子开没开跨窗口模糊（主界面拿来显示状态）。 */
+    static boolean blurSupported(Context c) {
+        if (Build.VERSION.SDK_INT < 31) {
+            return false;
+        }
+        try {
+            WindowManager w = (WindowManager) c.getSystemService(WINDOW_SERVICE);
+            return w != null && w.isCrossWindowBlurEnabled();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** 主界面改完大小 / 透明度后就地生效，不用重启服务、位置也不丢。 */
     private void applyBallLook() {
         if (ball == null || ballLp == null || wm == null) {
@@ -281,6 +335,11 @@ public final class FloatBallService extends Service implements DockView.Callback
             ballLp.height = size;
             ballLp.alpha = Prefs.ballAlpha(this) / 100f;
             dressBall(ball, size);
+            loadIcon(size);
+            // 毛玻璃是窗口 flag，改不了只能重建；大小/透明度变了不用动面板
+            if (panel != null && panelGlassOn != Prefs.panelGlass(this)) {
+                closePanel();
+            }
             // 放大后如果有一半跑到屏外，就把它拽回来
             if (display != null) {
                 DisplayMetrics m = new DisplayMetrics();
@@ -369,9 +428,11 @@ public final class FloatBallService extends Service implements DockView.Callback
             panel = new FrameLayout(displayCtx);
             panel.setPadding(dp(10), dp(10), dp(10), dp(10));
 
+            final boolean glass = Prefs.panelGlass(this);
             dockView = new DockView(displayCtx, this);
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Ui.BG);
+            // 毛玻璃时留 22% 透明让底下的模糊透上来；不支持就退回近乎实心，字才认得清
+            bg.setColor(glass ? 0xB80B0E12 : Ui.BG);
             bg.setCornerRadius(dp(18));
             dockView.setBackground(bg);
             dockView.setClipToOutline(true);
@@ -387,6 +448,8 @@ public final class FloatBallService extends Service implements DockView.Callback
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                     PixelFormat.TRANSLUCENT);
             panelLp.gravity = Gravity.CENTER;
+            applyBlur(panelLp, glass);
+            panelGlassOn = glass;
 
             wm.addView(panel, panelLp);
             loadApps();

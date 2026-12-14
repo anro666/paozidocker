@@ -35,8 +35,8 @@ echo "[2/6] 链接资源 + 生成 AndroidManifest"
   --java "$OUT/gen" \
   --min-sdk-version $MIN_SDK \
   --target-sdk-version $TARGET_SDK \
-  --version-code 11 \
-  --version-name "1.10"
+  --version-code 13 \
+  --version-name "1.12"
 
 echo "[3/6] javac"
 find app/src build/gen -name '*.java' > build/sources.txt
@@ -86,8 +86,8 @@ fi
 java -jar "$BT/lib/apksigner.jar" sign \
   --ks "$KS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
   --ks-key-alias dock --min-sdk-version $MIN_SDK \
-  --out "$ROOT/c11-dock.apk" "$OUT/aligned.apk"
+  --out "$ROOT/paozidocker.apk" "$OUT/aligned.apk"
 
-java -jar "$BT/lib/apksigner.jar" verify --print-certs "$ROOT/c11-dock.apk" | head -4
+java -jar "$BT/lib/apksigner.jar" verify --print-certs "$ROOT/paozidocker.apk" | head -4
 echo
-echo "完成: $ROOT/c11-dock.apk  ($(du -h "$ROOT/c11-dock.apk" | cut -f1))"
+echo "完成: $ROOT/paozidocker.apk  ($(du -h "$ROOT/paozidocker.apk" | cut -f1))"
