@@ -6,6 +6,7 @@
 ![license MIT](https://img.shields.io/badge/license-MIT-black)
 [![release](https://img.shields.io/github/v/release/anro666/c11-dock?label=download%20apk)](https://github.com/anro666/c11-dock/releases/latest)
 
+仅在24款8295版C11上测试过，其他版本自行测试。
 给零跑 C11（24 款，Android 12 / SDK 32）用的**副屏应用坞**：把一块应用图标网格投到副驾屏（display 3），
 点图标就在副屏上打开那个应用。投放和启动应用全程 AOSP 公开 API，不需要 root、不需要电脑、不需要系统签名。
 （只有「隐藏右侧侧栏」这一项要往别的包上改 appops，App 会自己连本机 adbd 拿到 shell 权限，见「App 内建的 adb 通道」。）
