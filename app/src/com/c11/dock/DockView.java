@@ -1,0 +1,252 @@
+package com.c11.dock;
+
+import android.content.Context;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 副屏坞的主体界面：顶部时间 + 应用图标网格 + 底部状态。
+ * 同一份代码给 DockActivity（Activity 模式）和 Presentation（备用模式）复用。
+ */
+public final class DockView extends LinearLayout {
+
+    public interface Callback {
+        void onLaunch(AppEntry e);
+
+        void onRefresh();
+
+        void onClose();
+
+        /** 点顶部的筛选按钮，切“全部 / 含自带 / 第三方”。 */
+        void onFilter();
+    }
+
+    public static final String[] FILTER_LABELS = {"仅第三方", "含自带", "全部"};
+
+    private final Callback cb;
+    private final TextView clock;
+    private final TextView date;
+    private final TextView footer;
+    private final TextView filterBtn;
+    private final GridLayout grid;
+    private final ScrollView scroll;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            updateClock();
+            handler.postDelayed(this, 20000L);
+        }
+    };
+
+    public DockView(Context ctx, Callback cb) {
+        super(ctx);
+        this.cb = cb;
+        setOrientation(VERTICAL);
+        setBackgroundColor(Ui.BG);
+
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(Ui.dp(ctx, 28), Ui.dp(ctx, 12), Ui.dp(ctx, 18), Ui.dp(ctx, 6));
+
+        LinearLayout clockBox = new LinearLayout(ctx);
+        clockBox.setOrientation(VERTICAL);
+        clock = Ui.title(ctx, "--:--", 26);
+        date = Ui.text(ctx, "", 12, Ui.DIM);
+        clockBox.addView(clock);
+        clockBox.addView(date);
+        header.addView(clockBox);
+
+        View spacer = new View(ctx);
+        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        filterBtn = Ui.button(ctx, filterText(Prefs.filterMode(ctx)), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (DockView.this.cb != null) {
+                    DockView.this.cb.onFilter();
+                }
+            }
+        });
+        header.addView(filterBtn);
+
+        header.addView(Ui.button(ctx, "刷新", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (DockView.this.cb != null) {
+                    DockView.this.cb.onRefresh();
+                }
+            }
+        }));
+        header.addView(Ui.button(ctx, "关闭", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (DockView.this.cb != null) {
+                    DockView.this.cb.onClose();
+                }
+            }
+        }));
+        addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
+        grid = new GridLayout(ctx);
+        grid.setPadding(Ui.dp(ctx, 10), 0, Ui.dp(ctx, 10), Ui.dp(ctx, 6));
+        scroll.addView(grid, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        footer = Ui.text(ctx, "", 11, Ui.DIM);
+        footer.setPadding(Ui.dp(ctx, 28), Ui.dp(ctx, 2), Ui.dp(ctx, 18), Ui.dp(ctx, 8));
+        addView(footer);
+    }
+
+    public static String filterText(int mode) {
+        int i = mode < 0 || mode >= FILTER_LABELS.length ? 1 : mode;
+        return "筛选：" + FILTER_LABELS[i];
+    }
+
+    public void setFilterMode(int mode) {
+        filterBtn.setText(filterText(mode));
+    }
+
+    public void setFooter(String s) {
+        footer.setText(s == null ? "" : s);
+    }
+
+    public void setApps(List<AppEntry> apps) {
+        grid.removeAllViews();
+
+        // 用像素算列数，且“最小单元格宽度”也跟着缩放系数走，所以放大后列数会自然减少
+        int widthPx = getResources().getDisplayMetrics().widthPixels;
+        int minCell = Math.max(1, Ui.dp(getContext(), 160));
+        int cols = Math.max(3, Math.min(9, widthPx / minCell));
+        grid.setColumnCount(cols);
+
+        if (apps == null || apps.isEmpty()) {
+            TextView empty = Ui.text(getContext(), "没读到可启动的应用", 14, Ui.DIM);
+            empty.setPadding(Ui.dp(getContext(), 20), Ui.dp(getContext(), 30),
+                    Ui.dp(getContext(), 20), 0);
+            grid.addView(empty);
+            return;
+        }
+
+        for (AppEntry e : apps) {
+            View cell = cell(e);
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
+                    GridLayout.spec(GridLayout.UNDEFINED),
+                    GridLayout.spec(GridLayout.UNDEFINED, 1f));
+            lp.width = 0;
+            lp.height = Ui.dp(getContext(), 118);
+            cell.setLayoutParams(lp);
+            grid.addView(cell);
+        }
+    }
+
+    private View cell(final AppEntry e) {
+        Context ctx = getContext();
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setClickable(true);
+        box.setFocusable(true);
+        Drawable bg = Ui.ripple(ctx);
+        if (bg != null) {
+            box.setBackground(bg);
+        }
+
+        FrameLayout iconBox = new FrameLayout(ctx);
+        ImageView iv = new ImageView(ctx);
+        iv.setImageDrawable(e.icon);
+        iconBox.addView(iv, new FrameLayout.LayoutParams(Ui.dp(ctx, 54), Ui.dp(ctx, 54)));
+
+        if (e.fromSystem) {
+            // 打一个淡色角标，否则“全部”模式下根本分不清哪个是车机自带、哪个是自己装的
+            TextView badge = Ui.text(ctx, "自带", 8, 0xFF0B0E12);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.RECTANGLE);
+            g.setCornerRadius(Ui.dp(ctx, 4));
+            g.setColor(0xFF7C8FA3);
+            badge.setBackground(g);
+            badge.setPadding(Ui.dp(ctx, 4), Ui.dp(ctx, 1), Ui.dp(ctx, 4), Ui.dp(ctx, 1));
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP | Gravity.END);
+            iconBox.addView(badge, blp);
+        }
+        box.addView(iconBox, new LinearLayout.LayoutParams(Ui.dp(ctx, 66), Ui.dp(ctx, 60)));
+
+        TextView tv = Ui.text(ctx, e.label, 13, e.fromSystem ? 0xFFC6D2DF : Ui.FG);
+        tv.setGravity(Gravity.CENTER);
+        tv.setMaxLines(1);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                Ui.dp(ctx, 140), ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = Ui.dp(ctx, 6);
+        box.addView(tv, tlp);
+
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (cb != null) {
+                    cb.onLaunch(e);
+                }
+            }
+        });
+        box.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                // 长按看这个应用到底装在哪，方便判断它是不是系统分区里的
+                footer.setText(e.label + "  ·  " + AppListLoader.kindText(e.sourceDir)
+                        + "  ·  " + e.component());
+                return true;
+            }
+        });
+        return box;
+    }
+
+    private void updateClock() {
+        try {
+            Date now = new Date();
+            clock.setText(new SimpleDateFormat("HH:mm", Locale.CHINA).format(now));
+            date.setText(new SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(now));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        handler.removeCallbacks(tick);
+        handler.post(tick);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        handler.removeCallbacks(tick);
+    }
+}

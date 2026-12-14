@@ -1,0 +1,12 @@
+# 统一换行：源码与脚本一律 LF，Windows 批处理才用 CRLF
+* text=auto eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制
+*.png binary
+*.jpg binary
+*.apk binary
+*.keystore binary
+*.jar binary

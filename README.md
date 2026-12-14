@@ -1,0 +1,256 @@
+# C11 副屏坞 · c11-dock
+
+![Android 12](https://img.shields.io/badge/Android-12%20%2F%20SDK%2032-brightgreen)
+![minSdk 26](https://img.shields.io/badge/minSdk-26-blue)
+![no root](https://img.shields.io/badge/root-not%20required-success)
+![license MIT](https://img.shields.io/badge/license-MIT-black)
+
+给零跑 C11（24 款，Android 12 / SDK 32）用的**副屏应用坞**：把一块应用图标网格投到副驾屏（display 3），
+点图标就在副屏上打开那个应用。投放和启动应用全程 AOSP 公开 API，不需要 root、不需要电脑、不需要系统签名。
+（只有「隐藏右侧侧栏」这一项要往别的包上改 appops，App 会自己连本机 adbd 拿到 shell 权限，见「App 内建的 adb 通道」。）
+
+> An app dock for the **Leapmotor C11** passenger display. A grid of app icons is launched onto
+> display 3 via `ActivityOptions.setLaunchDisplayId()`, and tapping an icon launches that app on the
+> same display. Public Android APIs only — no root, no system signature, no vendor SDK, no decompiled
+> third-party code. Also contains a ~390-line minimal **adb client** that talks to the car's own
+> `adbd` over loopback to flip one `appops` flag (hiding the vendor sidebar overlay).
+
+⚠️ 个人自用项目，跟零跑 / Leapmotor 无任何关联，未获其授权或背书。改车机设置、装第三方启动器有风险，
+自行评估、自负后果。详见文末「免责声明」。
+
+## 快速跳转
+
+- [为什么可行](#为什么可行) · [安装](#安装) · [使用](#使用)
+- [副屏右侧那条侧栏](#副屏右侧那条侧栏已解决且做进了-app) · [App 内建的 adb 通道](#app-内建的-adb-通道localadb)
+- [应用列表筛选](#应用列表筛选三档) · [开机自动投放](#开机自动投放)
+- [已知限制](#已知限制) · [重新构建](#重新构建) · [免责声明](#免责声明) · [License](#license)
+
+## 为什么可行
+
+实车 `dumpsys` 已经确认：
+
+| displayId | 身份 | 分辨率 | flags |
+|---|---|---|---|
+| 0 | 中控主屏 | 2560×1440 | ALLOWED_TO_BE_DEFAULT |
+| 2 | 仪表屏 | 1920×720 | OWN_CONTENT_ONLY、**SECURE** |
+| **3** | **副驾屏** | **1920×720** | OWN_CONTENT_ONLY、SECURE |
+| 4 | HDMI 外接 | 1920×1080 | PRESENTATION |
+| 5/6 | 跑跑桌面建的虚拟屏 | — | **PRIVATE**（owner: paopao） |
+
+关键在于 display 3 **不是 `FLAG_PRIVATE`**，`dumpsys car_service` 里三块物理屏都是 `is unrestricted`，
+所以任何应用都能往上投放 Activity。实车已验证：
+
+```
+am start --user 10 --display 3 -n com.feiniu.music/com.feiniu.music.MainActivity   → 副屏出现飞牛音乐
+```
+
+于是这个坞的机制就很简单：**坞本身是一个 Activity，被 `ActivityOptions.setLaunchDisplayId(3)` 投到副屏；
+它点图标时把目标应用也投到同一个 displayId**。同屏投放，不涉及跨屏权限，也不用碰 `com.leapmotor.carservice`。
+
+## 安装
+
+```bash
+adb install -r c11-dock.apk
+# 如果车机应用列表里看不到它：
+adb shell pm install-existing --user 10 com.c11.dock
+```
+
+## 使用
+
+1. 在主屏打开「副屏坞」。
+2. 列表里选中 `display 3`（默认会自动选中副驾屏）。
+3. 点那条通栏的蓝色「投到所选屏」按钮。
+4. 副屏出现坞 → 点任意图标，该应用就在副屏打开。
+
+坞顶部有「筛选：xx」「刷新」「关闭」三个按钮，筛选可以在副屏上直接切，不用回主屏。
+长按任意图标，底部会告诉这个应用装在 `/data`、`/product` 还是 `/system`。
+
+副屏坞右上角的「关闭」会让副屏回到底下原来那个界面（跑跑桌面歌词等）。
+
+### 缩放
+
+车机 dpi 偏低，1x 时字和图标太小，默认 **2.0×**（等效把 DPI 拉高一倍）。
+主界面和副屏坞是**两套独立缩放**：
+
+- 「3. 主界面缩放」：只影响控制面板自己（改完立即重建界面）
+- 「4. 副屏坞缩放」：只影响副屏上的坞（改完自动关掉再重新投放）
+
+各有 1.5× / 2.0× / 2.5× / 3.0× 四档。缩放也影响网格列数（放大 → 列数减少）。
+
+### 副屏右侧那条侧栏（已解决，且做进了 App）
+
+它不是系统栏，而是副驾屏应用 `com.leapmotor.copilotshowapp` 叠的一个普通悬浮窗：
+
+```
+Window #36 Window{f338e41 NavBarWindow}: mDisplayId=3
+  package=com.leapmotor.copilotshowapp   appop=SYSTEM_ALERT_WINDOW
+  mAttrs={(0,0)(160xfill) gr=END ... ty=APPLICATION_OVERLAY}
+```
+
+`ty=APPLICATION_OVERLAY` + `appop=SYSTEM_ALERT_WINDOW` 说明它就是靠「悬浮窗」权限弹出来的，
+所以撤掉这个 appop 就整条消失，实测有效，而且不影响那个应用自己的界面（它还有个 Activity 在跑）：
+
+```bash
+adb shell appops set com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW deny    # 关掉，立即生效
+adb shell appops set com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW allow   # 恢复
+```
+
+appops 设置重启后保留。到这里坞和它启动的应用都能用满整块 1920×720。
+
+**1.7 起这两条不用再敲了**：主界面第 7 节就是「隐藏侧栏 / 恢复侧栏」两个按钮，
+旁边还实时显示当前状态（读的是 `AppOpsManager.unsafeCheckOpNoThrow`，不连 adb 也能看）。
+
+原理见下面「App 内建的 adb 通道」。
+
+> 走过的弯路（1.6 已从代码里删干净，不必再试）：`Settings.Global.policy_control` 沉浸策略对它无效
+> （那只管 SystemUI 的栏）；`setLaunchBounds` + `setLaunchWindowingMode(FREEFORM)` 被 ROM 忽略；
+> `wm size 1800x720 -d 3` 会把整屏放大回 1920，栏照样盖上来；给坞「右侧留空」只是让位。
+
+### App 内建的 adb 通道（LocalAdb）
+
+普通应用改不了别的包的 appops——`AppOpsManager.setMode` 要 `MANAGE_APP_OPS_MODES`（系统签名），
+`Runtime.exec("appops …")` 出来的进程还是自己的 uid，一样没权限。所以 App 走的是另一条路：
+
+```
+车机 adbd 常驻监听 0.0.0.0:5555（persist.adb.tcp.port=5555）
+        ↓ App 在本地回环上做一次标准 adb 握手
+        ↓ 得到的 shell 权限 = adb shell 的权限
+   appops set com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW deny
+```
+
+实现只有 380 行（`LocalAdb.java`），不依赖第三方库：
+
+- 自己实现的 adb 帧（`CNXN / AUTH / OPEN / WRTE / OKAY / CLSE`，24 字节小端头 + CRC32）
+- RSA-2048 密钥首次生成后存在应用私有 `SharedPreferences`，`pkcs8` + `x509` 两段
+- 签名同时支持 `SHA256withRSA` / `SHA1withRSA` 与大端/反转两种字节序，一共 4 种组合：
+  已知有效的直接复用，未知的挨个试，全不通过就递公钥。有效的组合记下来，下次一握手就过。
+
+**第一次点会弹窗**：车机主屏弹「允许 USB 调试吗」，勾上「始终允许」再点确定。
+adbd 会把公钥写进 `/data/misc/adb/adb_keys`，以后 App 自己就能进，不再问。
+没勾「始终允许」的话每次都会弹。
+
+只用在本机回环（不开端口、不连外网），密钥只存应用私有目录；`INTERNET` 权限只是为了能建 socket。
+
+若某台车的 adbd 只认固定密钥（公钥递了 3 次仍被拒），界面会直接把兜底的 adb 命令打出来。
+
+
+### 应用列表筛选（三档）
+
+车机的分区和「系统应用」不是一回事，而且**这台车的 QQ音乐、哔哩哔哩也塞在 `/system` 里**——
+所以只看分区会误杀，得再叠一层包名判断：
+
+| 路径 | 里面是什么 |
+|---|---|
+| `/data/app` | 你自己装的 |
+| `/product/app`、`/oem/app` | 车机预装、面向用户的应用 |
+| `/system/app`、`/system_ext`、`/vendor`、`/odm`、`/apex` | ROM 组件 **和** 被塞进来的第三方预装应用，混在一起 |
+
+三档：
+
+- **仅第三方**：只列 `/data/app`
+- **含自带**（默认）：在 ROM 分区里，只排除包名像厂商/Android 自身组件的
+  （`com.android.*`、`com.leapmotor.*`、`com.qualcomm.*`、`com.ecarx.*` 等），
+  **QQ音乐（com.tencent.qqmusic）、哔哩哔哩这类会正常显示**——1.4 起改的就是这一条
+- **全部**：连系统组件也一起列出来
+
+排序也改了：**先「自己装的」→ 再「车机预装」→ 最后「系统组件」**，组内按拼音。
+所以切到「全部」时，系统组件整齐排在后面，不会夹在常用应用中间。
+车机自带的图标右上角有淡色「自带」角标、标签颜色偏灰；长按任意图标，底栏会写出它装在哪个分区。
+底部计数：`N 个应用（M 个车机自带）· 已隐藏 K 个`。
+
+## 三种结果与对策
+
+| 现象 | 含义 | 怎么办 |
+|---|---|---|
+| 副屏出现坞，点图标也能打开 | 这台 ROM 完全放开 | 收工，可以开「开机自动投放」 |
+| 副屏出现坞，点图标没反应/抛异常 | 坞能上屏，但拦第三方拉起别的应用 | 用「备用：Presentation」显示坞；拉起应用改用 adb（见下） |
+| 坞跑到主屏去了 | `setLaunchDisplayId` 被忽略 | 用「备用：Presentation」 |
+
+备用 adb 命令（坞里也会把失败那条打印出来）：
+
+```bash
+adb shell am start --user 10 --display 3 -n <包名>/<Activity>
+```
+
+直接投坞本身：
+
+```bash
+adb shell am start --user 10 --display 3 -n com.c11.dock/.DockActivity
+```
+
+## 开机自动投放
+
+主屏界面里开启后，`BootReceiver` 会在开机时尝试把坞投到副屏。
+Android 12 会拦后台启动 Activity，所以需要给它「显示在其他应用上层」权限（界面里有「去授权」按钮）。
+开机自启失败不影响手动投放。
+
+## 已知限制
+
+- 坞里没有窗口管理，一次只在副屏显示一个应用；点另一个图标会盖掉前一个。
+- 目标应用如果自己声明 `resizeableActivity=false` 且 targetSdk 老，可能被系统拽回主屏。
+- 副屏 720p，2.0× 缩放下 6 列、约 2.5 行可见，应用多要滚；觉得挤就调 1.5×。
+- 没做图标排序规则配置，固定按「自己装的 → 车机预装 → 系统组件」分组、组内中文拼音排。
+
+## 重新构建
+
+不需要 Gradle，一个 shell 脚本跑完 aapt2 → javac → d8 → zipalign → apksigner：
+
+```bash
+bash build.sh
+```
+
+依赖：JDK 11+，以及 build-tools 34 + platform 32（默认去找 `../sdkbuild/android-14`、`../sdkbuild/android-12`，
+可以用 `SDK_DIR` 覆盖）。
+
+签名密钥**不在仓库里**（`.gitignore` 已排除 `*.keystore`）。首次构建会在仓库根自动生成一把自用密钥；
+想用自己已有的：
+
+```bash
+C11_KEYSTORE=/path/to/my.keystore C11_KEYSTORE_PASS=****** bash build.sh
+```
+
+> 注意：Android 用签名识别「是不是同一个应用」。换了密钥签出来的包，**不能覆盖安装**在旧包上，
+> 必须先卸载（`adb uninstall com.c11.dock`）。自己长期用就固定一把密钥并备份。
+
+## 源码结构
+
+```
+app/AndroidManifest.xml
+app/res/drawable/ic_launcher.xml
+app/src/com/c11/dock/
+    MainActivity.java     主屏控制面板：选屏、投放、关闭、缩放、筛选、开机自启、侧栏开关
+    DockActivity.java     副屏上的坞本体（被 launchDisplayId 投过去）
+    DockView.java         坞的界面：时间 + 图标网格（Activity / Presentation 共用）
+    AppListLoader.java    读可启动应用列表
+    DockLaunch.java       把应用投到指定 display
+    LocalAdb.java         本机 127.0.0.1:5555 上的极简 adb 客户端（跑 shell 命令）
+    BootReceiver.java     开机自动投放
+    Displays.java         屏幕枚举与自动选屏
+    Prefs.java / Ui.java  偏好与界面小工具
+    AppEntry.java
+build.sh
+```
+
+## 来源
+
+全部代码为自写，只使用 Android 公开 API（`ActivityOptions.setLaunchDisplayId`、`Presentation`、
+`DisplayManager`、`GridLayout`）。没有引用任何车厂私有接口，也没有使用第三方逆向得到的代码。
+AOSP `packages/apps/Launcher3` 的 `SecondaryDisplayLauncher`（Apache-2.0）是同类的官方参考实现。
+
+代码里出现的 `com.leapmotor.*` 包名只是**运行时识别本机窗口和权限用的字符串**，纯粹为了互操作
+（就像任务管理器列出进程名），不包含、不复制、不调用任何车厂的代码或私有接口。
+
+## 免责声明
+
+- 这是个**个人自用**项目，与零跑 / Leapmotor 无任何隶属、授权或背书关系。文中出现的车型名仅用于说明适用环境。
+- 面向的是**你自己拥有的车机**。装第三方启动器、改系统设置、动 adb 都有导致车机异常的可能，
+  包括但不限于：副驾屏界面错乱、开机自启失败、某车机应用行为改变。请自行评估并承担后果。
+- **不提供任何绕过系统安全机制的方案**。「App 内建的 adb 通道」走的是标准 adb 握手，
+  必须由你在车机上**亲手点「允许 USB 调试」**才会授权；公钥由 adbd 自己写进 `adb_keys`，
+  是 Android 的既定行为，不是漏洞利用。它只执行一条 `appops` 命令，不驻留、不提权、不联网。
+- 不做任何密钥、账号、证书的窃取或复用；App 生成的 RSA 密钥只存在它自己的私有目录里。
+- 作者不对因使用本项目产生的任何直接或间接损失负责。
+
+## License
+
+[MIT](LICENSE)。随便用、改、再发，保留版权声明即可。

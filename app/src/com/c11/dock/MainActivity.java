@@ -1,0 +1,631 @@
+package com.c11.dock;
+
+import android.app.Activity;
+import android.app.ActivityOptions;
+import android.app.AppOpsManager;
+import android.app.Presentation;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+import java.util.Locale;
+
+/** 主屏上的控制面板：选屏幕、投放、关闭、缩放、筛选、开机自启、侧栏开关。 */
+public final class MainActivity extends Activity {
+
+    /** 副屏右侧那条侧栏的宿主包（普通 APPLICATION_OVERLAY 窗口）。 */
+    static final String BAR_PKG = "com.leapmotor.copilotshowapp";
+
+    private LinearLayout listBox;
+    private TextView status;
+    private TextView overlayState;
+    private TextView barState;
+    private boolean barBusy = false;
+    private int selected = -1;
+    private Presentation pres;
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    /** 改完设置要重建界面，重建后自动重新投放一次。 */
+    private static boolean sRelaunchDock = false;
+
+    /** recreate 之后要显示的一句话（status 是 View，重建就没了）。 */
+    private static String sPendingStatus = null;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Ui.setScale(Prefs.scale(this));
+        setContentView(buildUi());
+        selected = Prefs.targetDisplay(this);
+        if (sPendingStatus != null) {
+            status.setText(sPendingStatus);
+            sPendingStatus = null;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshDisplays();
+        refreshOverlayState();
+        refreshBarState();
+        if (sRelaunchDock) {
+            sRelaunchDock = false;
+            status.setText("正在重新投放…");
+            main.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    selected = Prefs.targetDisplay(MainActivity.this);
+                    sendDock();
+                }
+            }, 900L);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        dismissPresentation();
+        super.onDestroy();
+    }
+
+    /** 把 Activity 投到指定 display。 */
+    static void startOnDisplay(Context ctx, Intent intent, int displayId) {
+        ActivityOptions opts = ActivityOptions.makeBasic();
+        opts.setLaunchDisplayId(displayId);
+        ctx.startActivity(intent, opts.toBundle());
+    }
+
+    // ---------------- UI ----------------
+
+    private View buildUi() {
+        ScrollView sc = new ScrollView(this);
+        sc.setBackgroundColor(Ui.BG);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 28));
+        sc.addView(root);
+
+        root.addView(Ui.title(this, "C11 副屏坞", 24));
+        TextView sub = Ui.text(this, "选一块屏，把应用坞投上去；坞里点图标就在那块屏打开。", 13, Ui.DIM);
+        sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 14));
+        root.addView(sub);
+
+        status = Ui.text(this, "", 13, Ui.FG);
+        status.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        status.setBackgroundColor(0xFF161C24);
+        root.addView(status, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(Ui.space(this, 14));
+
+        root.addView(Ui.text(this, "1. 目标屏幕", 13, Ui.DIM));
+        listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(listBox);
+        root.addView(Ui.space(this, 14));
+
+        root.addView(Ui.text(this, "2. 投放", 13, Ui.DIM));
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 64));
+        pillLp.topMargin = Ui.dp(this, 12);
+        root.addView(Ui.pillButton(this, "投到所选屏", 64, 18, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendDock();
+            }
+        }), pillLp);
+        root.addView(Ui.space(this, 8));
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setGravity(Gravity.CENTER);
+        row1.addView(Ui.button(this, "备用：Presentation", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showPresentation(selected);
+            }
+        }));
+        row1.addView(Ui.button(this, "关闭副屏坞", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeDock();
+            }
+        }));
+        root.addView(row1);
+        root.addView(Ui.space(this, 16));
+
+        root.addView(Ui.text(this, "3. 主界面缩放", 13, Ui.DIM));
+        root.addView(scaleRow(false, Prefs.scale(this)));
+        root.addView(Ui.space(this, 14));
+
+        root.addView(Ui.text(this, "4. 副屏坞缩放", 13, Ui.DIM));
+        root.addView(scaleRow(true, Prefs.dockScale(this)));
+        root.addView(Ui.space(this, 14));
+
+        root.addView(Ui.text(this, "5. 应用列表筛选", 13, Ui.DIM));
+        root.addView(filterRow(Prefs.filterMode(this)));
+        TextView filterNote = Ui.text(this,
+                "「仅第三方」只列你自己装的；「含自带」再放回分区里的非厂商应用"
+                        + "（QQ音乐、哔哩哔哩这种 tencent/bili 包名的，装在哪个分区都会出来）；"
+                        + "「全部」连 com.android.* / com.leapmotor.* 这类系统组件一起列出。",
+                11, Ui.DIM);
+        filterNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        filterNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        root.addView(filterNote);
+        root.addView(Ui.space(this, 16));
+
+        root.addView(Ui.text(this, "6. 开机自动投放", 13, Ui.DIM));
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setGravity(Gravity.CENTER_VERTICAL);
+        row2.setPadding(0, Ui.dp(this, 4), 0, 0);
+        row2.addView(Ui.button(this, "开启 / 关闭", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean v2 = !Prefs.autoStart(MainActivity.this);
+                Prefs.setAutoStart(MainActivity.this, v2);
+                if (v2 && selected >= 0) {
+                    Prefs.setTargetDisplay(MainActivity.this, selected);
+                }
+                refreshDisplays();
+                status.setText(v2
+                        ? "开机自动投放：已开启（目标 display "
+                        + Prefs.targetDisplay(MainActivity.this) + "）\n"
+                        + "需要「显示在其他应用上层」权限，否则系统会拦掉开机拉起。"
+                        : "开机自动投放：已关闭");
+            }
+        }));
+        overlayState = Ui.text(this, "", 12, Ui.DIM);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = Ui.dp(this, 12);
+        row2.addView(overlayState, olp);
+        row2.addView(Ui.button(this, "去授权", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openOverlaySettings();
+            }
+        }));
+        root.addView(row2);
+        root.addView(Ui.space(this, 16));
+
+        root.addView(Ui.text(this, "7. 副屏右侧侧栏", 13, Ui.DIM));
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        row3.setGravity(Gravity.CENTER_VERTICAL);
+        row3.setPadding(0, Ui.dp(this, 6), 0, 0);
+        row3.addView(Ui.button(this, "隐藏侧栏", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setBar(true);
+            }
+        }));
+        row3.addView(Ui.button(this, "恢复侧栏", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setBar(false);
+            }
+        }));
+        barState = Ui.text(this, "", 12, Ui.DIM);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.leftMargin = Ui.dp(this, 12);
+        row3.addView(barState, blp);
+        root.addView(row3);
+
+        TextView barNote = Ui.text(this,
+                "点一下就行：App 自己连本机 adb（127.0.0.1:5555）执行 appops，不用 root、不用电脑。"
+                        + "第一次车机会弹「允许 USB 调试吗」——勾上「始终允许」点确定，以后就不再问。"
+                        + "appops 是系统级持久设置，重启也有效。",
+                11, Ui.DIM);
+        barNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        barNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        root.addView(barNote);
+        root.addView(Ui.space(this, 16));
+
+        TextView note = Ui.text(this,
+                "说明\n"
+                        + "· 坞是普通 Activity，靠 setLaunchDisplayId 投到副屏；点图标把目标应用投到同一块屏，"
+                        + "全程 AOSP 公开 API，不需要 root / 系统签名。\n"
+                        + "· 关掉坞，副屏会回到底下原来那个界面。\n"
+                        + "· 副屏右侧那条侧栏属于 " + BAR_PKG + "（普通 APPLICATION_OVERLAY 窗口），"
+                        + "用上面第 7 节的 appops 关掉。"
+                        + "万一哪天又冒出来，点一次「隐藏侧栏」即可。\n"
+                        + "· adb 通道只用在本机回环，不开端口、不连外网；密钥存在应用私有目录里。",
+                11, Ui.DIM);
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        root.addView(note);
+
+        return sc;
+    }
+
+    private void refreshDisplays() {
+        listBox.removeAllViews();
+        List<Display> ds = Displays.all(this);
+        if (selected < 0 || Displays.byId(this, selected) == null) {
+            selected = Displays.autoPick(this, 3);
+        }
+        for (final Display d : ds) {
+            final int id = d.getDisplayId();
+            final boolean on = id == selected;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(this, 10), Ui.dp(this, 9), Ui.dp(this, 10), Ui.dp(this, 9));
+            row.setBackgroundColor(on ? 0xFF16202B : 0xFF11161C);
+
+            TextView mark = Ui.text(this, on ? "●" : "○", 13, on ? Ui.ACCENT : Ui.DIM);
+            row.addView(mark);
+            TextView tv = Ui.text(this, Displays.describe(d), 12, on ? Ui.FG : Ui.DIM);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tlp.leftMargin = Ui.dp(this, 10);
+            row.addView(tv, tlp);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selected = id;
+                    Prefs.setTargetDisplay(MainActivity.this, id);
+                    refreshDisplays();
+                    status.setText("已选 display " + id + "（" + Displays.describe(d) + "）");
+                }
+            });
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = Ui.dp(this, 6);
+            listBox.addView(row, lp);
+        }
+
+        listBox.addView(Ui.button(this, "重新扫描屏幕", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshDisplays();
+                status.setText("已重新扫描，共 " + Displays.all(MainActivity.this).size() + " 块屏");
+            }
+        }));
+    }
+
+    private void refreshOverlayState() {
+        boolean ok = false;
+        try {
+            ok = Settings.canDrawOverlays(this);
+        } catch (Throwable ignored) {
+        }
+        overlayState.setText(ok ? "悬浮窗：已授权" : "悬浮窗：未授权");
+        overlayState.setTextColor(ok ? 0xFF4CAF50 : Ui.DIM);
+    }
+
+    /** 读侧栏那个包的 SYSTEM_ALERT_WINDOW op 状态，不用连 adb。 */
+    private int barMode() {
+        try {
+            PackageManager pm = getPackageManager();
+            ApplicationInfo ai = pm.getApplicationInfo(BAR_PKG, 0);
+            AppOpsManager am = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            if (am == null) {
+                return -99;
+            }
+            return am.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, ai.uid, BAR_PKG);
+        } catch (Throwable t) {
+            return -99;
+        }
+    }
+
+    private void refreshBarState() {
+        if (barState == null) {
+            return;
+        }
+        int mode = barMode();
+        if (mode == -99) {
+            barState.setText("找不到 " + BAR_PKG);
+            barState.setTextColor(Ui.DIM);
+        } else if (mode == AppOpsManager.MODE_IGNORED || mode == AppOpsManager.MODE_ERRORED) {
+            barState.setText("已隐藏");
+            barState.setTextColor(0xFF4CAF50);
+        } else {
+            barState.setText(mode == AppOpsManager.MODE_DEFAULT ? "默认（显示中）" : "显示中");
+            barState.setTextColor(Ui.DIM);
+        }
+    }
+
+    /** 通过本机 adb 通道改 appops，切掉/恢复副屏那条侧栏。 */
+    private void setBar(final boolean hide) {
+        if (barBusy) {
+            toast("上一个操作还没结束");
+            return;
+        }
+        barBusy = true;
+        final String cmd = "appops set " + BAR_PKG + " SYSTEM_ALERT_WINDOW "
+                + (hide ? "deny" : "allow");
+        status.setText((hide ? "隐藏侧栏" : "恢复侧栏") + "…正在连本机 adb\n" + cmd);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final LocalAdb.Result r = LocalAdb.shell(getApplicationContext(), cmd);
+                // appops 生效是异步的，稍等一下再回读状态验证
+                int mode = -99;
+                if (r.ok) {
+                    try {
+                        Thread.sleep(400L);
+                    } catch (InterruptedException ignored) {
+                    }
+                    mode = barMode();
+                }
+                final int fm = mode;
+                final boolean changed = hide
+                        ? (fm == AppOpsManager.MODE_IGNORED || fm == AppOpsManager.MODE_ERRORED)
+                        : (fm != -99 && fm != AppOpsManager.MODE_IGNORED
+                        && fm != AppOpsManager.MODE_ERRORED);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        barBusy = false;
+                        refreshBarState();
+                        if (!r.ok) {
+                            status.setText("失败：" + r.output);
+                            return;
+                        }
+                        String detail = r.output.length() == 0 ? "adbd 无报错" : r.output;
+                        if (changed) {
+                            status.setText((hide ? "侧栏已隐藏，副屏整块 1920×720 可用了。"
+                                    : "侧栏已恢复显示。")
+                                    + "\n（" + detail + "）");
+                        } else {
+                            status.setText("命令发出去了，但状态没变（当前 mode=" + fm + "）。\n"
+                                    + detail + "\n"
+                                    + "试试把坞关掉重投一次；仍不行就用命令行兜底：\n"
+                                    + cmd);
+                        }
+                    }
+                });
+            }
+        }, "bar-adb").start();
+    }
+
+    // ---------------- actions ----------------
+
+    private void sendDock() {
+        if (selected < 0) {
+            status.setText("还没选屏幕");
+            return;
+        }
+        Prefs.setTargetDisplay(this, selected);
+        Intent i = new Intent(this, DockActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startOnDisplay(this, i, selected);
+            status.setText("已投到 display " + selected + "。\n"
+                    + "副屏没出现坞 → 换「备用：Presentation」。");
+        } catch (Throwable t) {
+            status.setText("Activity 模式抛异常：" + t + "\n已自动尝试 Presentation。");
+            showPresentation(selected);
+        }
+    }
+
+    private void closeDock() {
+        try {
+            sendBroadcast(new Intent(DockActivity.ACTION_CLOSE).setPackage(getPackageName()));
+        } catch (Throwable ignored) {
+        }
+        dismissPresentation();
+        status.setText("已发送关闭指令");
+    }
+
+    private void showPresentation(int displayId) {
+        Display d = Displays.byId(this, displayId);
+        if (d == null) {
+            status.setText("找不到 display " + displayId);
+            return;
+        }
+        dismissPresentation();
+        try {
+            pres = new Presentation(this, d);
+            final int id = displayId;
+            final float dockScale = Prefs.dockScale(this);
+            Ui.setScale(dockScale);
+            final DockView[] holder = new DockView[1];
+            DockView dv = new DockView(pres.getContext(), new DockView.Callback() {
+                @Override
+                public void onLaunch(AppEntry e) {
+                    String err = DockLaunch.launch(MainActivity.this, id, e);
+                    if (err != null) {
+                        toast("启动失败：" + err);
+                    }
+                }
+
+                @Override
+                public void onRefresh() {
+                }
+
+                @Override
+                public void onClose() {
+                    dismissPresentation();
+                }
+
+                @Override
+                public void onFilter() {
+                    int next = (Prefs.filterMode(MainActivity.this) + 1) % 3;
+                    Prefs.setFilterMode(MainActivity.this, next);
+                    DockView v = holder[0];
+                    if (v != null) {
+                        v.setFilterMode(next);
+                        loadAppsInto(v);
+                    }
+                }
+            });
+            holder[0] = dv;
+            dv.setFilterMode(Prefs.filterMode(this));
+            Ui.setScale(Prefs.scale(this));
+            pres.setContentView(dv);
+            pres.show();
+            try {
+                android.view.Window w = pres.getWindow();
+                if (w != null) {
+                    w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Ui.BG));
+                    w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT);
+                    w.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN
+                            | android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            } catch (Throwable ignored) {
+            }
+            loadAppsInto(dv);
+            status.setText("已用 Presentation 投到 display " + displayId + "。");
+        } catch (Throwable t) {
+            status.setText("Presentation 失败：" + t);
+        }
+    }
+
+    private void dismissPresentation() {
+        if (pres != null) {
+            try {
+                pres.dismiss();
+            } catch (Throwable ignored) {
+            }
+            pres = null;
+        }
+    }
+
+    private View scaleRow(final boolean dock, float cur) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 6), 0, 0);
+        float[] opts = new float[]{1.5f, 2f, 2.5f, 3f};
+        for (final float s : opts) {
+            TextView chip = Ui.chip(this, String.format(Locale.US, "%.1f×", s),
+                    Math.abs(cur - s) < 0.01f, new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (dock) {
+                                applyDockScale(s);
+                            } else {
+                                applyMainScale(s);
+                            }
+                        }
+                    });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.rightMargin = Ui.dp(this, 10);
+            row.addView(chip, clp);
+        }
+        return row;
+    }
+
+    private View filterRow(int cur) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 6), 0, 0);
+        int[] modes = new int[]{
+                Prefs.FILTER_USER_ONLY, Prefs.FILTER_NO_ROM, Prefs.FILTER_ALL};
+        for (final int m : modes) {
+            TextView chip = Ui.chip(this, DockView.FILTER_LABELS[m], cur == m,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            applyFilter(m);
+                        }
+                    });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.rightMargin = Ui.dp(this, 10);
+            row.addView(chip, clp);
+        }
+        return row;
+    }
+
+    private void applyFilter(int mode) {
+        Prefs.setFilterMode(this, mode);
+        restartDock();
+    }
+
+    private void applyMainScale(float s) {
+        Prefs.setScale(this, s);
+        recreate();
+    }
+
+    private void applyDockScale(float s) {
+        Prefs.setDockScale(this, s);
+        restartDock();
+    }
+
+    /** 关掉当前坞，重建界面（刷新选中态），再自动重新投放一次。 */
+    private void restartDock() {
+        try {
+            sendBroadcast(new Intent(DockActivity.ACTION_CLOSE).setPackage(getPackageName()));
+        } catch (Throwable ignored) {
+        }
+        dismissPresentation();
+        sRelaunchDock = true;
+        recreate();
+    }
+
+    private void loadAppsInto(final DockView dv) {
+        final float dockScale = Prefs.dockScale(this);
+        final float mainScale = Prefs.scale(this);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final AppListLoader.Result r = AppListLoader.load(
+                        getApplicationContext(), Prefs.filterMode(getApplicationContext()));
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        // 格子尺寸走副屏的缩放，别被主界面的系数带偏
+                        Ui.setScale(dockScale);
+                        try {
+                            dv.setApps(r.apps);
+                            StringBuilder f = new StringBuilder();
+                            f.append(r.apps.size()).append(" 个应用");
+                            if (r.shownSystem > 0) {
+                                f.append("（").append(r.shownSystem).append(" 个车机自带）");
+                            }
+                            if (r.hidden > 0) {
+                                f.append("  ·  已隐藏 ").append(r.hidden).append(" 个");
+                            }
+                            dv.setFooter(f.toString());
+                        } finally {
+                            Ui.setScale(mainScale);
+                        }
+                    }
+                });
+            }
+        }, "dock-load-p").start();
+    }
+
+    private void openOverlaySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void toast(String s) {
+        try {
+            Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {
+        }
+    }
+}

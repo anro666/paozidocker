@@ -1,0 +1,36 @@
+C11 副屏坞 —— 常用命令（手机 Termux / 电脑都能用，逐条粘贴）
+命令里带 * 或引号的地方保留原样，否则会被 shell 当通配符
+
+【装 / 升级】
+adb install -r c11-dock.apk
+
+【关掉副屏右侧那条侧栏】（1.7 起 App 第 7 节直接点，不用敲命令）
+adb shell appops set com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW deny
+恢复：
+adb shell appops set com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW allow
+看当前状态：
+adb shell appops get com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW
+
+【直接投坞到副屏】
+adb shell am start --user 10 --display 3 -n com.c11.dock/.DockActivity
+
+【从坞里拉起某个应用（点图标没反应时的备用）】
+adb shell am start --user 10 --display 3 -n 包名/Activity
+
+【关闭坞】
+adb shell am force-stop com.c11.dock
+
+【排查：副屏上都有谁的窗口】
+adb shell 'dumpsys window windows | grep -E "Window #|mDisplayId=" | grep -B1 "mDisplayId=3"'
+
+【排查：某个窗口的类型 / 权限】
+adb shell 'dumpsys window windows | grep -A3 "窗口名"'
+
+
+备注
+- 车机前台跑在 user 10，任何 pm / am 命令都建议带上 --user 10。
+- appops 设置重启后保留；只有卸载重装那个车机应用才会重置。
+- 不需要再动 policy_control（沉浸策略对这条侧栏无效，1.6 已删掉相关代码）。
+- App 第 7 节点「隐藏/恢复侧栏」时，会自己连 127.0.0.1:5555 走 adb shell，
+  第一次车机弹「允许 USB 调试吗」→ 勾「始终允许」→ 确定，之后就不再问。
+  如果这一步过不去（弹窗不出现 / 一直失败），再用上面的 adb 命令兜底。
