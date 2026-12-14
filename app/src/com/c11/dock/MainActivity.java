@@ -57,7 +57,7 @@ public final class MainActivity extends Activity {
     private static final int TAB_BALL = 1;
     private static final int TAB_DONATE = 2;
     private static final String[] TAB_LABELS = {"应用坞投屏设置", "悬浮球设置", "请作者吃根棒棒糖"};
-    private int tabIndex = Prefs.mainTab(this);
+    private int tabIndex = TAB_DOCK;   // 真正取值在 onCreate 里（字段初始化时 Activity 还没 attach，不能碰 Context）
     private LinearLayout[] pages;
     private TextView[] navButtons;
     private Presentation pres;
@@ -73,6 +73,8 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.setScale(Prefs.scale(this));
+        // Activity 实例化阶段还没有 attach 到 Context，所以 Prefs 必须在 onCreate 里读
+        tabIndex = Prefs.mainTab(this);
         setContentView(buildUi());
         selected = Prefs.targetDisplay(this);
         if (sPendingStatus != null) {
