@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">副屏坞</string>
+    <string name="app_name">零跑副屏Docker</string>
     <string name="nav_label">副屏坞 · 返回/主页</string>
     <string name="nav_desc">只用来触发「返回」和「主页」两个系统动作（副屏没有导航栏，点开应用后需要它们）。不读取屏幕内容、不监听输入。</string>
     <string name="float_channel">副屏悬浮球</string>

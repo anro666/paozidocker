@@ -105,10 +105,17 @@ public final class MainActivity extends Activity {
         root.setPadding(Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 22), Ui.dp(this, 28));
         sc.addView(root);
 
-        root.addView(Ui.title(this, "C11 副屏坞", 24));
+        root.addView(Ui.title(this, "零跑副屏Docker", 24));
         TextView sub = Ui.text(this, "选一块屏，把应用坞投上去；坞里点图标就在那块屏打开。", 13, Ui.DIM);
-        sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 14));
+        sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
         root.addView(sub);
+        TextView models = Ui.text(this,
+                "经测试，副屏悬浮球在 C16 / C11 / D19 上均可使用；"
+                        + "「隐藏侧栏」只在 24 款 C11（8295）上实测过，其余车型未验证。",
+                11, Ui.DIM);
+        models.setLineSpacing(Ui.dp(this, 3), 1f);
+        models.setPadding(0, 0, 0, Ui.dp(this, 14));
+        root.addView(models);
 
         status = Ui.text(this, "", 13, Ui.FG);
         status.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
@@ -235,7 +242,9 @@ public final class MainActivity extends Activity {
         TextView barNote = Ui.text(this,
                 "点一下就行：App 自己连本机 adb（127.0.0.1:5555）执行 appops，不用 root、不用电脑。"
                         + "第一次车机会弹「允许 USB 调试吗」——勾上「始终允许」点确定，以后就不再问。"
-                        + "appops 是系统级持久设置，重启也有效。",
+                        + "appops 是系统级持久设置，重启也有效。\n"
+                        + "⚠ 这一项只在 24 款 C11（8295）上实测过，其他车型（C16 / D19）没有验证过侧栏隐藏，"
+                        + "副屏没有那条栏也不用管它。",
                 11, Ui.DIM);
         barNote.setLineSpacing(Ui.dp(this, 3), 1f);
         barNote.setPadding(0, Ui.dp(this, 6), 0, 0);

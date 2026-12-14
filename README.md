@@ -1,4 +1,4 @@
-# C11 副屏坞 · c11-dock
+# 零跑副屏Docker · c11-dock
 
 ![Android 12](https://img.shields.io/badge/Android-12%20%2F%20SDK%2032-brightgreen)
 ![minSdk 26](https://img.shields.io/badge/minSdk-26-blue)
@@ -6,13 +6,21 @@
 ![license MIT](https://img.shields.io/badge/license-MIT-black)
 [![release](https://img.shields.io/github/v/release/anro666/c11-dock?label=download%20apk)](https://github.com/anro666/c11-dock/releases/latest)
 
-给零跑 C11（24 款，Android 12 / SDK 32）用的**副屏应用坞**：把一块应用图标网格投到副驾屏（display 3），
-点图标就在副屏上打开那个应用。投放和启动应用全程 AOSP 公开 API，不需要 root、不需要电脑、不需要系统签名。
+零跑车机的**副屏应用坞**：把一块应用图标网格投到副驾屏（display 3），点图标就在副屏上打开那个应用。
+投放和启动应用全程 AOSP 公开 API，不需要 root、不需要电脑、不需要系统签名。
 1.8 起还有第二种形态——**常驻悬浮球**（overlay 挂在副屏上，点开半屏面板），以及**返回 / 主页键**（补副屏没有导航栏的洞）。
 1.9 把球换成圆形图标，并加了**大小 / 透明度**两行档位，同时修掉「`⌂` 按了变全黑」。
 （只有「隐藏右侧侧栏」这一项要往别的包上改 appops，App 会自己连本机 adbd 拿到 shell 权限，见「App 内建的 adb 通道」。）
 
-> An app dock for the **Leapmotor C11** passenger display. A grid of app icons is launched onto
+> **兼容性**
+>
+> - **经测试，副屏悬浮球在 C16 / C11 / D19 上均可使用。**
+> - 应用坞投放、返回 / 主页键是同一套公开 API，这三款上也可用。
+> - **「隐藏侧栏」只在 24 款 C11（8295）上实测过**，其他车型没有验证过侧栏隐藏；
+>   副屏本来就没有那条栏的话，这一节不用点。
+> - 主测试环境是 24 款 C11（Android 12 / SDK 32），display 3 = 副驾屏 1920×720。
+
+> An app dock for **Leapmotor** passenger displays (tested on C16 / C11 / D19). A grid of app icons is launched onto
 > display 3 via `ActivityOptions.setLaunchDisplayId()`, and tapping an icon launches that app on the
 > same display. Public Android APIs only — no root, no system signature, no vendor SDK, no decompiled
 > third-party code. Also contains a ~390-line minimal **adb client** that talks to the car's own
@@ -25,7 +33,7 @@
 
 - [为什么可行](#为什么可行) · [安装](#安装) · [使用](#使用)
 - [两种形态](#两种形态activity-坞-和-常驻悬浮球) · [返回 / 主页键](#返回--主页键)
-- [副屏右侧那条侧栏](#副屏右侧那条侧栏已解决且做进了-app) · [App 内建的 adb 通道](#app-内建的-adb-通道localadb)
+- [副屏右侧那条侧栏](#副屏右侧那条侧栏24-款-c11-8295-实测其他车型未验证) · [App 内建的 adb 通道](#app-内建的-adb-通道localadb)
 - [应用列表筛选](#应用列表筛选三档) · [开机自动投放](#开机自动投放)
 - [已知限制](#已知限制) · [重新构建](#重新构建) · [免责声明](#免责声明) · [License](#license)
 
@@ -64,7 +72,7 @@ adb shell pm install-existing --user 10 com.c11.dock
 
 ## 使用
 
-1. 在主屏打开「副屏坞」。
+1. 在主屏打开「零跑副屏Docker」。
 2. 列表里选中 `display 3`（默认会自动选中副驾屏）。
 3. 点那条通栏的蓝色「投到所选屏」按钮。
 4. 副屏出现坞 → 点任意图标，该应用就在副屏打开。
@@ -139,7 +147,7 @@ pm.getLaunchIntentForPackage("com.leapmotor.copilotshowapp")   // 副驾屏界�
 
 各有 1.5× / 2.0× / 2.5× / 3.0× 四档。缩放也影响网格列数（放大 → 列数减少）。
 
-### 副屏右侧那条侧栏（已解决，且做进了 App）
+## 副屏右侧那条侧栏（24 款 C11 8295 实测；其他车型未验证）
 
 它不是系统栏，而是副驾屏应用 `com.leapmotor.copilotshowapp` 叠的一个普通悬浮窗：
 
@@ -158,6 +166,11 @@ adb shell appops set com.leapmotor.copilotshowapp SYSTEM_ALERT_WINDOW allow   # 
 ```
 
 appops 设置重启后保留。到这里坞和它启动的应用都能用满整块 1920×720。
+
+> ⚠️ 这一节只在 **24 款 C11（8295 / Android 12）** 上实测过。其他车型（C16 / D19）没有验证过
+> 侧栏隐藏：有的车型副屏根本没有那条栏，有的栏可能换成了别的包名 —— 那就把
+> `appops set <那个包> SYSTEM_ALERT_WINDOW deny` 里的包名换掉再试，或者干脆不点这一节，
+> 投放和悬浮球本身不受影响。
 
 **1.7 起这两条不用再敲了**：主界面第 7 节就是「隐藏侧栏 / 恢复侧栏」两个按钮，
 旁边还实时显示当前状态（读的是 `AppOpsManager.unsafeCheckOpNoThrow`，不连 adb 也能看）。
