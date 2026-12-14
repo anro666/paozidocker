@@ -1397,7 +1397,8 @@ public final class MainActivity extends Activity {
                         refreshOverlayState();
                         if (fOk != null) {
                             status.setText("悬浮窗已授权。\n" + fOk
-                                    + "\n切到左边「悬浮球设置」点「开启」，副屏上就有球了。");
+                                    + "\n切到左边「悬浮球设置」点「开启」，副屏上就有球了。"
+                                    + adbKeyNote());
                         } else if (fOut != null && fOut.length() > 0 && fOut.contains("Exception")) {
                             status.setText("adb 通道出错：" + fOut);
                         } else {
@@ -1477,6 +1478,27 @@ public final class MainActivity extends Activity {
                 });
             }
         }, "adb-a11y").start();
+    }
+
+    /**
+     * 授权弹窗的补充说明：这台车到底有没有把我们的公钥写进 adb_keys。
+     * 没写进去的话勾「始终允许」是白勾的 —— 只能在 App 里把连接复用起来，
+     * 一个进程生命周期最多弹一次（见 LocalAdb 的注释）。
+     */
+    private String adbKeyNote() {
+        try {
+            if (LocalAdb.keyPersisted(getApplicationContext())) {
+                return "\n公钥已写进 adb_keys，以后连上来不会再弹授权窗。";
+            }
+            if (LocalAdb.tryPersistKey(getApplicationContext())) {
+                return "\n顺手把公钥写进了 adb_keys —— 以后连上来不会再弹授权窗，"
+                        + "「始终允许」勾不勾都无所谓了。";
+            }
+        } catch (Throwable ignored) {
+        }
+        return "\n注意：这台车没把公钥存进 adb_keys，勾「始终允许」不管用。"
+                + "\nApp 已经把 adb 连接做成一条长期复用的通道，所以一个进程里最多弹一次授权窗"
+                + "（杀掉 App 或重启车机后可能再弹一次）。";
     }
 
     private void toast(String s) {

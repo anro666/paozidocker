@@ -27,13 +27,16 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.zip.CRC32;
 
 /**
- * 用本机 127.0.0.1:5555 上的 adb 通道跑一条 shell 命令 —— 不用 root，也不用电脑。
+ * 用本机 127.0.0.1:5555 上的 adb 通道跑 shell 命令 —— 不用 root，也不用电脑。
  *
  * 原理：车机的 adbd 一直监听 5555（persist.adb.tcp.port），App 在本地回环上做一次
  * 标准 adb 握手，拿到的 shell 权限就是 adb shell 的权限。
  *
- * 第一次握手 adbd 会要求确认密钥，车机上会弹「允许 USB 调试吗」——
- * 勾「始终允许」点确定，之后 adbd 把公钥写进 adb_keys，App 一握手就过，不再弹窗。
+ * 关于那个「允许 USB 调试吗」弹窗：它是 adbd 在**每条新传输通道**上要密钥时才弹的。
+ * 1.16 及以前每条命令都新建一次连接，于是每按一次「返回」就弹一次 —— 而且这台车的 ROM
+ * 并不把公钥写进 /data/misc/adb/adb_keys，勾「始终允许」等于白勾。
+ * 所以这里改成**一条连接反复用**：握手一次，之后所有命令都在这条通道上开子流（OPEN/WRTE/CLSE）。
+ * 一个 App 进程生命周期里最多只弹一次授权。
  *
  * 为了不依赖 SHA-1/SHA-256、字节序这些版本差异，握手时依次试 4 种签名组合，
  * 全不通用就直接递公钥（弹一次窗），成功后把有效的组合记下来，下次直连。
@@ -60,6 +63,10 @@ final class LocalAdb {
     private static final String K_PUB = "pub";
     private static final String K_VARIANT = "variant";
 
+    /** 一条通道只留一份，命令串行跑。 */
+    private static final Object LOCK = new Object();
+    private static Session session;
+
     private LocalAdb() {
     }
 
@@ -74,119 +81,201 @@ final class LocalAdb {
         }
     }
 
+    /** 握手阶段的硬失败（要原样报给用户），和网络异常分开。 */
+    private static final class AdbError extends Exception {
+        AdbError(String m) {
+            super(m);
+        }
+    }
+
+    /**
+     * 跑一条 shell 命令。复用同一条连接：只有在通道断了（adbd 重启、车机休眠醒来）时才重新握手，
+     * 重新握手可能会再弹一次授权。
+     */
     static Result shell(Context ctx, String cmd) {
-        Socket sock = null;
-        try {
-            KeyPair kp = keyPair(ctx);
-
-            sock = new Socket();
-            sock.connect(new InetSocketAddress("127.0.0.1", DEFAULT_PORT), 5000);
-            sock.setTcpNoDelay(true);
-            // 认证阶段可能要等用户在车机上点「允许」，给足时间
-            sock.setSoTimeout(90000);
-            InputStream in = sock.getInputStream();
-            OutputStream out = sock.getOutputStream();
-
-            send(out, A_CNXN, 0x01000000, 4096, "host::c11dock\0".getBytes("UTF-8"));
-
-            int known = knownVariant(ctx);
-            int tries = 0;
-            int frames = 0;
-            int pubCount = 0;
-            int used = -1;
-            boolean pubSent = false;
-            boolean authed = false;
-
-            while (!authed) {
-                if (++frames > 40 || pubCount > 3) {
-                    return new Result(false, "握手没谈成（公钥递了 " + pubCount + " 次仍不认）。\n"
-                            + "这台车的 adbd 可能只认固定密钥，先继续用命令行的办法：\n"
-                            + "adb shell appops set " + MainActivity.BAR_PKG
-                            + " SYSTEM_ALERT_WINDOW deny");
-                }
-                Msg m = read(in);
-                if (m.cmd == A_CNXN) {
-                    authed = true;
-                    break;
-                }
-                if (m.cmd != A_AUTH) {
-                    continue;
-                }
-                if (m.arg0 == AUTH_PUBKEY) {
-                    // 设备明确要公钥
-                    send(out, A_AUTH, AUTH_PUBKEY, 0, pubKeyPayload(kp));
-                    pubSent = true;
-                    pubCount++;
-                    tries++;
-                    continue;
-                }
-                int v = variantFor(known, tries);
-                if (v >= 0) {
-                    send(out, A_AUTH, AUTH_SIGNATURE, 0, sign(kp, m.data, v));
-                    used = v;
-                } else {
-                    send(out, A_AUTH, AUTH_PUBKEY, 0, pubKeyPayload(kp));
-                    pubSent = true;
-                    pubCount++;
-                }
-                tries++;
-            }
-
-            if (pubSent) {
-                // 公钥刚被接受：清掉旧的变体记录，下次重新探一遍
-                forgetVariant(ctx);
-            } else if (used >= 0) {
-                rememberVariant(ctx, used);
-            }
-
-            sock.setSoTimeout(20000);
-            String outText = runShell(in, out, cmd);
-            return new Result(true, outText.trim());
-
-        } catch (ConnectException e) {
-            return new Result(false, "连不上 127.0.0.1:" + DEFAULT_PORT
-                    + "\n车机的无线调试没开。到工程模式里把「无线 adb」打开一次，"
-                    + "或者用手机连一下车机再回来。");
-        } catch (SocketTimeoutException e) {
-            return new Result(false, "等车机授权超时。\n"
-                    + "看主屏有没有弹「允许 USB 调试吗」——勾上「始终允许」再点确定；"
-                    + "没弹窗就是无线调试没开。");
-        } catch (Throwable t) {
-            return new Result(false, "adb 通道出错：" + t);
-        } finally {
-            if (sock != null) {
+        synchronized (LOCK) {
+            String lastWhy = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                Session s = session;
                 try {
-                    sock.close();
-                } catch (Throwable ignored) {
+                    if (s == null || s.closed) {
+                        s = Session.open(ctx);
+                        session = s;
+                    }
+                    String text = s.exec(cmd);
+                    if (text != null) {
+                        return new Result(true, text.trim());
+                    }
+                    // 这条通道废了，下一轮重新握手
+                    s.close();
+                    session = null;
+                    lastWhy = "adb 通道在命令执行中断开";
+                } catch (AdbError e) {
+                    session = null;
+                    return new Result(false, e.getMessage());
+                } catch (ConnectException e) {
+                    session = null;
+                    return new Result(false, "连不上 127.0.0.1:" + DEFAULT_PORT
+                            + "\n车机的无线调试没开。到工程模式里把「无线 adb」打开一次，"
+                            + "或者用手机连一下车机再回来。");
+                } catch (SocketTimeoutException e) {
+                    session = null;
+                    if (s != null) {
+                        s.close();
+                    }
+                    return new Result(false, "等车机授权超时。\n"
+                            + "看主屏有没有弹「允许 USB 调试吗」——点「允许」就行；"
+                            + "没弹窗就是无线调试没开。");
+                } catch (Throwable t) {
+                    session = null;
+                    if (s != null) {
+                        s.close();
+                    }
+                    return new Result(false, "adb 通道出错：" + t);
                 }
+            }
+            return new Result(false, lastWhy == null ? "adb 通道不可用" : lastWhy);
+        }
+    }
+
+    /** 主动断开复用的连接（换密钥、或者想强制重新握手时用）。 */
+    static void reset() {
+        synchronized (LOCK) {
+            if (session != null) {
+                session.close();
+                session = null;
             }
         }
     }
 
-    // ---------------- adb 会话 ----------------
+    // ---------------- adb 传输通道 ----------------
 
-    private static String runShell(InputStream in, OutputStream out, String cmd) throws IOException {
-        final int localId = 1;
-        byte[] payload = ("shell:" + cmd).getBytes("UTF-8");
-        send(out, A_OPEN, localId, 0, payload);
+    /** 一条握手完成的连接，可以在上面反复开 shell 子流。 */
+    private static final class Session {
 
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        try {
-            while (true) {
-                Msg m = read(in);
-                if (m.cmd == A_WRTE) {
-                    buf.write(m.data, 0, m.data.length);
-                    send(out, A_OKAY, localId, m.arg0, null);
-                } else if (m.cmd == A_CLSE) {
-                    send(out, A_CLSE, localId, m.arg0, null);
-                    break;
-                }
-                // A_OKAY / A_CNXN 之类的忽略
-            }
-        } catch (EOFException e) {
-            // 通道被关掉，已有的输出照样返回
+        private final Socket sock;
+        private final InputStream in;
+        private final OutputStream out;
+        private int nextId = 1;
+        private boolean closed;
+
+        private Session(Socket sock, InputStream in, OutputStream out) {
+            this.sock = sock;
+            this.in = in;
+            this.out = out;
         }
-        return buf.toString("UTF-8");
+
+        static Session open(Context ctx) throws Exception {
+            KeyPair kp = keyPair(ctx);
+            Socket sock = new Socket();
+            try {
+                sock.connect(new InetSocketAddress("127.0.0.1", DEFAULT_PORT), 5000);
+                sock.setTcpNoDelay(true);
+                // 认证阶段可能要等用户在车机上点「允许」，给足时间
+                sock.setSoTimeout(90000);
+                InputStream in = sock.getInputStream();
+                OutputStream out = sock.getOutputStream();
+
+                send(out, A_CNXN, 0x01000000, 4096, "host::c11dock\0".getBytes("UTF-8"));
+
+                int known = knownVariant(ctx);
+                int tries = 0;
+                int frames = 0;
+                int pubCount = 0;
+                int used = -1;
+                boolean pubSent = false;
+                boolean authed = false;
+
+                while (!authed) {
+                    if (++frames > 40 || pubCount > 3) {
+                        throw new AdbError("握手没谈成（公钥递了 " + pubCount + " 次仍不认）。\n"
+                                + "这台车的 adbd 可能只认固定密钥，先继续用命令行的办法：\n"
+                                + "adb shell appops set " + MainActivity.BAR_PKG
+                                + " SYSTEM_ALERT_WINDOW deny");
+                    }
+                    Msg m = read(in);
+                    if (m.cmd == A_CNXN) {
+                        authed = true;
+                        break;
+                    }
+                    if (m.cmd != A_AUTH) {
+                        continue;
+                    }
+                    if (m.arg0 == AUTH_PUBKEY) {
+                        // 设备明确要公钥
+                        send(out, A_AUTH, AUTH_PUBKEY, 0, pubKeyPayload(kp));
+                        pubSent = true;
+                        pubCount++;
+                        tries++;
+                        continue;
+                    }
+                    int v = variantFor(known, tries);
+                    if (v >= 0) {
+                        send(out, A_AUTH, AUTH_SIGNATURE, 0, sign(kp, m.data, v));
+                        used = v;
+                    } else {
+                        send(out, A_AUTH, AUTH_PUBKEY, 0, pubKeyPayload(kp));
+                        pubSent = true;
+                        pubCount++;
+                    }
+                    tries++;
+                }
+
+                if (pubSent) {
+                    // 公钥刚被接受：清掉旧的变体记录，下次重新探一遍
+                    forgetVariant(ctx);
+                } else if (used >= 0) {
+                    rememberVariant(ctx, used);
+                }
+
+                sock.setSoTimeout(20000);
+                return new Session(sock, in, out);
+            } catch (Throwable t) {
+                try {
+                    sock.close();
+                } catch (Throwable ignored) {
+                }
+                throw t;
+            }
+        }
+
+        /** 执行一条命令；通道已经废了返回 null（调用方重新握手）。 */
+        String exec(String cmd) {
+            if (closed) {
+                return null;
+            }
+            final int id = nextId++;
+            try {
+                send(out, A_OPEN, id, 0, ("shell:" + cmd).getBytes("UTF-8"));
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                while (true) {
+                    Msg m = read(in);
+                    if (m.cmd == A_WRTE) {
+                        buf.write(m.data, 0, m.data.length);
+                        send(out, A_OKAY, id, m.arg0, null);
+                    } else if (m.cmd == A_CLSE) {
+                        send(out, A_CLSE, id, m.arg0, null);
+                        break;
+                    }
+                    // A_OKAY / A_CNXN 之类的忽略
+                }
+                return buf.toString("UTF-8");
+            } catch (EOFException e) {
+                closed = true;
+                return null;
+            } catch (IOException e) {
+                closed = true;
+                return null;
+            }
+        }
+
+        void close() {
+            closed = true;
+            try {
+                sock.close();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static final class Msg {
@@ -374,6 +463,49 @@ final class LocalAdb {
         byte[] withNul = new byte[ascii.length + 1];
         System.arraycopy(ascii, 0, withNul, 0, ascii.length);
         return withNul;
+    }
+
+    // ---------------- 诊断 / 抢救授权 ----------------
+
+    /** 我们自己公钥的文本（"base64 注释"），adbd 写进 adb_keys 的就是这一串。 */
+    private static String myKeyText(Context ctx) {
+        try {
+            return new String(pubKeyPayload(keyPair(ctx)), "UTF-8").trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /**
+     * 我们的公钥到底有没有被写进 /data/misc/adb/adb_keys。
+     * 没写进去说明「始终允许」在这台车上不管用 —— 只能用复用的长连接把弹窗压到最少。
+     */
+    static boolean keyPersisted(Context ctx) {
+        Result r = shell(ctx, "cat /data/misc/adb/adb_keys");
+        if (!r.ok || r.output.length() == 0) {
+            return false;
+        }
+        String text = myKeyText(ctx);
+        int sp = text.indexOf(' ');
+        String b64 = sp > 0 ? text.substring(0, sp) : text;
+        return b64.length() > 0 && r.output.contains(b64);
+    }
+
+    /**
+     * 试着把公钥直接追加进 adb_keys —— 这正是「始终允许」本该做的事。
+     * 有些 ROM 的 /data/misc/adb/adb_keys 对 shell 组是可写的，那就一次写好、永不再弹；
+     * 不允许写（更常见）时什么都不会破坏，返回 false，调用方照实说明。
+     */
+    static boolean tryPersistKey(Context ctx) {
+        if (keyPersisted(ctx)) {
+            return true;
+        }
+        String key = myKeyText(ctx);
+        if (key.length() == 0) {
+            return false;
+        }
+        shell(ctx, "printf '\\n%s\\n' '" + key + "' >> /data/misc/adb/adb_keys");
+        return keyPersisted(ctx);
     }
 
     private static byte[] leBytes(BigInteger v, int len) {
