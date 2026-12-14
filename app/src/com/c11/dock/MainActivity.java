@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.hardware.display.DisplayManager;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
@@ -533,6 +534,10 @@ public final class MainActivity extends Activity {
         col.addView(panelBgRow());
         col.addView(panelTintRow());
         col.addView(panelOpacityRow());
+        col.addView(Ui.space(this, 12));
+
+        col.addView(Ui.text(this, "5. 副屏桌面", 13, Ui.DIM));
+        col.addView(passengerRow());
 
         TextView floatNote = Ui.text(this,
                 "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
@@ -1160,6 +1165,74 @@ public final class MainActivity extends Activity {
         row.addView(val, new LinearLayout.LayoutParams(
                 Ui.dp(this, 44), ViewGroup.LayoutParams.WRAP_CONTENT));
         return row;
+    }
+
+    /**
+     * 「拯救副屏桌面」：副屏被投黑、`⌂` 也拉不回来时的最后一根稻草。
+     * 走的就是 adb `am start --display`，和 `⌂` 同一条路径，只是给了个随时能点的入口。
+     */
+    private View passengerRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 8), 0, 0);
+        row.addView(Ui.button(this, "拯救副屏桌面", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                rescuePassenger();
+            }
+        }));
+        TextView st = Ui.text(this, "副屏黑了、⌂拉不回时点它", 11, Ui.DIM);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = Ui.dp(this, 10);
+        row.addView(st, lp);
+        return row;
+    }
+
+    /** 那个屏现在该按哪块算：设置里选过就用选的，没选就取第一块非主屏。 */
+    private int rescueDisplay() {
+        int id = Prefs.targetDisplay(this);
+        if (id >= 0) {
+            return id;
+        }
+        try {
+            DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+            if (dm != null) {
+                for (Display d : dm.getDisplays()) {
+                    if (d.getDisplayId() != Display.DEFAULT_DISPLAY) {
+                        return d.getDisplayId();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return Display.DEFAULT_DISPLAY;
+    }
+
+    private void rescuePassenger() {
+        final int d = rescueDisplay();
+        status.setText("正在把副屏桌面拉回来（display " + d + "）…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String err = NavService.home(MainActivity.this, d);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (err == null) {
+                            status.setText("副屏桌面已拉回来（display " + d + "），"
+                                    + "那块屏现在应该回到 copilotshowapp 了。");
+                        } else if (NavService.NOOP.equals(err)) {
+                            status.setText("display " + d + " 本来就停在桌面上了。");
+                        } else {
+                            status.setText("没拉动：\n" + err
+                                    + "\n可以把上面几条命令在电脑上手动跑一遍对照。");
+                        }
+                    }
+                });
+            }
+        }, "rescue-adb").start();
     }
 
     private void applyPanelTint(int tint) {

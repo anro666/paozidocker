@@ -119,7 +119,35 @@ public final class FloatBallService extends Service implements DockView.Callback
             return;
         }
         running = true;
+        // 起来 2.5 秒后看一眼副屏：真一个窗口都没有（被投黑成空屏）就把它自己的桌面救回来。
+        // 只在「读得到、但确实空着」时动手 —— 读不到（adb 没通）说明不了问题，不乱拉。
+        main.postDelayed(rescueCheck, 2500L);
     }
+
+    private final Runnable rescueCheck = new Runnable() {
+        @Override
+        public void run() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String fg = NavService.topPackageOn(FloatBallService.this, displayId);
+                    if (!"".equals(fg)) {
+                        return;
+                    }
+                    final String err = NavService.home(FloatBallService.this, displayId);
+                    if (err == null || NavService.NOOP.equals(err)) {
+                        return;
+                    }
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            toast("副屏是空的，自动拉回桌面没成功：" + err);
+                        }
+                    });
+                }
+            }, "rescue-check").start();
+        }
+    };
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -153,6 +181,7 @@ public final class FloatBallService extends Service implements DockView.Callback
     @Override
     public void onDestroy() {
         running = false;
+        main.removeCallbacks(rescueCheck);
         closePanel();
         if (ball != null && wm != null) {
             try {

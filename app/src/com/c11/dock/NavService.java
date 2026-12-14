@@ -80,11 +80,13 @@ public final class NavService extends AccessibilityService {
     }
 
     /**
-     * 读那块屏当前的前台包名。用来判断「副驾屏上是不是真有应用可以退」：
+     * 读那块屏当前的前台包名：
      * `dumpsys window displays` 里每个 display 一段，段内有 mCurrentFocus / mFocusedApp。
-     * 解析不出来就返回 null，按「有应用」处理（该退就退）。
+     *
+     * <p>返回值三种：包名 = 有前台窗口；空串 = 拿到了数据但那块屏**一个焦点窗口都没有**
+     * （典型就是被投黑了，`⌂` 该去救）；`null` = adb 读不到，别乱猜。
      */
-    private static String topPackageOn(Context c, int displayId) {
+    static String topPackageOn(Context c, int displayId) {
         LocalAdb.Result r = LocalAdb.shell(c, "dumpsys window displays");
         if (!r.ok || TextUtils.isEmpty(r.output)) {
             return null;
@@ -121,19 +123,19 @@ public final class NavService extends AccessibilityService {
             }
         }
         if (focus == null) {
-            return null;
+            return "";   // 段读到了，但没有焦点窗口 —— 这块屏空着
         }
         int a = focus.indexOf('{');
         int b = focus.indexOf('}', a + 1);
         if (a < 0 || b <= a) {
-            return null;
+            return "";
         }
         for (String tok : focus.substring(a + 1, b).trim().split("\\s+")) {
             if (tok.contains("/")) {
                 return tok.substring(0, tok.indexOf('/'));
             }
         }
-        return null;
+        return "";
     }
 
     /**
