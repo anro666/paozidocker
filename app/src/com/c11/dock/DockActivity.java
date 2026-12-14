@@ -191,8 +191,9 @@ public final class DockActivity extends Activity implements DockView.Callback {
 
     @Override
     public void onHome() {
-        if (!NavService.home()) {
-            toast("「主页」要先去主界面第 8 节开启无障碍服务");
+        String err = NavService.home(this, displayId);
+        if (err != null) {
+            toast(err);
         }
     }
 

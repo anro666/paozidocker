@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
@@ -24,6 +25,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -39,6 +41,8 @@ import android.widget.Toast;
 public final class FloatBallService extends Service implements DockView.Callback {
 
     public static final String ACTION_STOP = "com.c11.dock.FLOAT_STOP";
+    /** 主界面改了大小 / 透明度之后，让已经挂着的球就地更新。 */
+    public static final String ACTION_REFRESH = "com.c11.dock.FLOAT_REFRESH";
     private static final int NOTIF_ID = 1001;
     private static final String CHANNEL = "float_ball";
 
@@ -110,6 +114,10 @@ public final class FloatBallService extends Service implements DockView.Callback
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (intent != null && ACTION_REFRESH.equals(intent.getAction())) {
+            applyBallLook();
+            return START_STICKY;
         }
         return START_STICKY;
     }
@@ -197,17 +205,16 @@ public final class FloatBallService extends Service implements DockView.Callback
     // ---------------- 悬浮球 ----------------
 
     private boolean buildBall() {
-        int size = dp(64);
+        int size = Prefs.ballSize(this);
 
-        TextView v = Ui.text(displayCtx, "坞", 15, Ui.ON_ACCENT);
-        v.setGravity(Gravity.CENTER);
-        v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(Ui.ACCENT);
-        g.setStroke(Math.max(1, dp(1)), 0x66FFFFFF);
-        v.setBackground(g);
-        v.setElevation(dp(6));
+        FrameLayout v = new FrameLayout(displayCtx);
+        dressBall(v, size);
+
+        ImageView icon = new ImageView(displayCtx);
+        icon.setImageResource(R.drawable.ball);
+        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        v.addView(icon, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 size, size,
@@ -216,6 +223,7 @@ public final class FloatBallService extends Service implements DockView.Callback
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
+        lp.alpha = Prefs.ballAlpha(this) / 100f;
         lp.gravity = Gravity.TOP | Gravity.START;
         int sx = Prefs.ballX(this);
         int sy = Prefs.ballY(this);
@@ -233,6 +241,56 @@ public final class FloatBallService extends Service implements DockView.Callback
         ball = v;
         ballLp = lp;
         return true;
+    }
+
+    /**
+     * 把球裁成圆形并加一圈描边。
+     *
+     * 描边必须画在前景：clipToOutline 会把 View 自己画的一切裁到轮廓上，
+     * 画在背景里的话外侧半条被裁掉、内侧半条又被上面的图标盖住，等于看不见。
+     */
+    private void dressBall(View v, int size) {
+        int ring = Math.max(2, size / 40);
+
+        GradientDrawable base = new GradientDrawable();
+        base.setShape(GradientDrawable.OVAL);
+        base.setColor(0xFF1B222C);
+        v.setBackground(base);
+        v.setPadding(ring, ring, ring, ring);
+        v.setClipToOutline(true);
+
+        try {
+            GradientDrawable stroke = new GradientDrawable();
+            stroke.setShape(GradientDrawable.OVAL);
+            stroke.setColor(0x00000000);
+            stroke.setStroke(ring, 0x66FFFFFF);
+            v.setForeground(new InsetDrawable(stroke, Math.max(1, ring / 2)));
+        } catch (Throwable ignored) {
+            // 老系统上 setForeground 不支持就算了，不影响球本身
+        }
+    }
+
+    /** 主界面改完大小 / 透明度后就地生效，不用重启服务、位置也不丢。 */
+    private void applyBallLook() {
+        if (ball == null || ballLp == null || wm == null) {
+            return;
+        }
+        try {
+            int size = Prefs.ballSize(this);
+            ballLp.width = size;
+            ballLp.height = size;
+            ballLp.alpha = Prefs.ballAlpha(this) / 100f;
+            dressBall(ball, size);
+            // 放大后如果有一半跑到屏外，就把它拽回来
+            if (display != null) {
+                DisplayMetrics m = new DisplayMetrics();
+                display.getRealMetrics(m);
+                ballLp.x = Math.max(0, Math.min(ballLp.x, m.widthPixels - size));
+                ballLp.y = Math.max(0, Math.min(ballLp.y, m.heightPixels - size));
+            }
+            wm.updateViewLayout(ball, ballLp);
+        } catch (Throwable ignored) {
+        }
     }
 
     private final class DragHandler implements View.OnTouchListener {
@@ -432,8 +490,11 @@ public final class FloatBallService extends Service implements DockView.Callback
 
     @Override
     public void onHome() {
-        if (!NavService.home()) {
-            toast("「主页」要先去主界面第 8 节开启无障碍服务");
+        // 先把面板收掉，再去叫副屏自己的默认界面回来
+        closePanel();
+        String err = NavService.home(this, displayId);
+        if (err != null) {
+            toast(err);
         }
     }
 

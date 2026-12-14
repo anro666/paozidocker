@@ -35,8 +35,8 @@ echo "[2/6] 链接资源 + 生成 AndroidManifest"
   --java "$OUT/gen" \
   --min-sdk-version $MIN_SDK \
   --target-sdk-version $TARGET_SDK \
-  --version-code 9 \
-  --version-name "1.8"
+  --version-code 10 \
+  --version-name "1.9"
 
 echo "[3/6] javac"
 find app/src build/gen -name '*.java' > build/sources.txt

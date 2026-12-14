@@ -85,4 +85,24 @@ public final class Prefs {
     public static void setBallPos(Context c, int x, int y) {
         sp(c).edit().putInt("ball_x", x).putInt("ball_y", y).apply();
     }
+
+    /** 悬浮球直径，直接用副屏像素，默认 128（720p 上大约一个拇指盖）。 */
+    public static int ballSize(Context c) {
+        int v = sp(c).getInt("ball_size", 128);
+        return v < 64 ? 64 : (v > 280 ? 280 : v);
+    }
+
+    public static void setBallSize(Context c, int px) {
+        sp(c).edit().putInt("ball_size", px).apply();
+    }
+
+    /** 悬浮球不透明度百分比，默认 100。 */
+    public static int ballAlpha(Context c) {
+        int v = sp(c).getInt("ball_alpha", 100);
+        return v < 20 ? 20 : (v > 100 ? 100 : v);
+    }
+
+    public static void setBallAlpha(Context c, int percent) {
+        sp(c).edit().putInt("ball_alpha", percent).apply();
+    }
 }

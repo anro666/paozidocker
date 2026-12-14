@@ -9,6 +9,7 @@
 给零跑 C11（24 款，Android 12 / SDK 32）用的**副屏应用坞**：把一块应用图标网格投到副驾屏（display 3），
 点图标就在副屏上打开那个应用。投放和启动应用全程 AOSP 公开 API，不需要 root、不需要电脑、不需要系统签名。
 1.8 起还有第二种形态——**常驻悬浮球**（overlay 挂在副屏上，点开半屏面板），以及**返回 / 主页键**（补副屏没有导航栏的洞）。
+1.9 把球换成圆形图标，并加了**大小 / 透明度**两行档位，同时修掉「`⌂` 按了变全黑」。
 （只有「隐藏右侧侧栏」这一项要往别的包上改 appops，App 会自己连本机 adbd 拿到 shell 权限，见「App 内建的 adb 通道」。）
 
 > An app dock for the **Leapmotor C11** passenger display. A grid of app icons is launched onto
@@ -79,7 +80,7 @@ adb shell pm install-existing --user 10 com.c11.dock
 
 | | Activity 坞（第 2 节投放） | 常驻悬浮球（第 8 节） |
 |---|---|---|
-| 入口 | 投一次，占满副屏 | 副屏上一个圆球，拖到顺手位置 |
+| 入口 | 投一次，占满副屏 | 副屏上一个圆形图标球，拖到顺手位置 |
 | 生命周期 | 跟目标应用抢前台，切走就被盖住 | overlay 窗口，一直浮在应用上面 |
 | 点开 | — | 半屏应用面板，点图标同屏启动 |
 | **能否输入文字** | 能 | **不能**：overlay 抢不到焦点，弹不出输入法 |
@@ -87,22 +88,46 @@ adb shell pm install-existing --user 10 com.c11.dock
 
 两者互不影响，可以同时开。悬浮球是前台服务（有常驻通知），开机时如果它是开着的会自动拉起。
 
+球的样子就是一个圆形图标（`res/drawable-nodpi/ball.png`，256×256，圆形遮罩 + 一圈细描边），
+紧挨着开关下面有两行档位：
+
+| 档位 | 值 | 说明 |
+|---|---|---|
+| 大小 | 96 / 128 / 160 / 200 px | 直接按副屏像素算，不受坞的缩放系数影响 |
+| 透明 | 100% / 85% / 70% / 50% | 走窗口的 `LayoutParams.alpha`，连描边一起变淡 |
+
+点完立刻生效（服务收到 `ACTION_REFRESH` 就地 `updateViewLayout`），位置不丢、不用重开。
+
 悬浮球的位置记在 `Prefs` 里，拖动不会跳。如果这块屏不允许第三方悬浮窗，
 会 toast 一句然后回退到主屏，不会整个挂掉。
 
 ### 返回 / 主页键
 
 副屏没有系统导航栏，点开一个应用之后用户没法返回——这是坞和悬浮球都有的洞。
-1.8 在两者的标题栏加了 `←` 和 `⌂`，靠一个**只做两件事**的无障碍服务：
+1.8 在两者的标题栏加了 `←` 和 `⌂`，靠一个**只做两件事**的无障碍服务。
+
+`←` 还是标准的全局动作：
 
 ```java
 performGlobalAction(GLOBAL_ACTION_BACK);   // ←
-performGlobalAction(GLOBAL_ACTION_HOME);   // ⌂
 ```
 
-它的配置是 `canRetrieveWindowContent="false"`、只订阅 `typeWindowStateChanged`：
+`⌂` 不能这么写，1.8 在这里踩了坑：无障碍的 `GLOBAL_ACTION_HOME` **只作用在主屏**，
+而副驾屏根本没有系统桌面，按下去的后果是把我们盖住的那个界面收走、露出一块全黑（1.9 修）。
+现在 `⌂` 改成了「把这块屏自己的默认界面拉回来」：
+
+```java
+pm.getLaunchIntentForPackage("com.leapmotor.copilotshowapp")   // 副驾屏界面的宿主（侧栏也是它）
+  → ActivityOptions.setLaunchDisplayId(3)                       // 在那块屏上重新拉起
+  → 失败再退一步：ACTION_MAIN + CATEGORY_HOME 也带上 launchDisplayId
+```
+
+`com.leapmotor.copilotshowapp` 就是副驾屏那条侧栏的宿主、也是那块屏默认画面的应用，
+所以重新拉起它等于「回主页」。如果哪天它换了包名，`NavService.PASSENGER_PKG` 改一处即可。
+
+无障碍服务的配置是 `canRetrieveWindowContent="false"`、只订阅 `typeWindowStateChanged`：
 不读窗口内容、不听按键、不碰输入法。要手动开一次（主界面第 9 节「去开启无障碍」）；
-不想开也不影响别的功能，只是这两个键点了会提示你去开。
+`←` 需要它，`⌂` 只在最后兜底时才用得上。
 
 ### 缩放
 
@@ -230,7 +255,10 @@ Android 12 会拦后台启动 Activity，所以需要给它「显示在其他应
 - **悬浮球面板不能输入文字**：overlay 窗口为了不顶掉下面的应用必须 `FLAG_NOT_FOCUSABLE`，
   没有焦点就弹不出输入法。要打字（比如搜索）还是用 Activity 坞。
 - 悬浮球挂在「第 1 节选中的那块屏」，换屏要先「关闭」再「开启」。
-- 「返回 / 主页」依赖无障碍服务；个别车机 ROM 会禁止第三方无障碍，那就只能靠应用自带的返回键。
+- 「返回」依赖无障碍服务；个别车机 ROM 会禁止第三方无障碍，那就只能靠应用自带的返回键。
+- 「主页」是靠重新拉起 `com.leapmotor.copilotshowapp` 实现的（副驾屏没有系统桌面）。
+  如果那台车的副驾默认画面不是这个包，把 `NavService.PASSENGER_PKG` 改掉再编一次即可。
+  球大小 64–280 px、不透明度 20–100%，档位之外的精细值要改 `Prefs` 的默认值。
 
 ## 重新构建
 
@@ -258,6 +286,7 @@ C11_KEYSTORE=/path/to/my.keystore C11_KEYSTORE_PASS=****** bash build.sh
 ```
 app/AndroidManifest.xml
 app/res/drawable/ic_launcher.xml
+app/res/drawable-nodpi/ball.png  悬浮球图标（用户提供的插画，裁圆 256px，量化到 ~19KB）
 app/res/values/strings.xml        通知渠道名、无障碍服务说明
 app/res/xml/nav_service.xml       无障碍配置：不读窗口内容
 app/src/com/c11/dock/
@@ -267,7 +296,7 @@ app/src/com/c11/dock/
     AppListLoader.java    读可启动应用列表
     DockLaunch.java       把应用投到指定 display
     FloatBallService.java 副屏常驻悬浮球：createDisplayContext + overlay 窗口 + 半屏面板
-    NavService.java       只发「返回 / 主页」两个全局动作的无障碍服务
+    NavService.java       「返回」发全局动作；「主页」改成拉回副驾屏自己的默认界面
     LocalAdb.java         本机 127.0.0.1:5555 上的极简 adb 客户端（跑 shell 命令）
     BootReceiver.java     开机自动投放 / 拉起悬浮球
     Displays.java         屏幕枚举与自动选屏

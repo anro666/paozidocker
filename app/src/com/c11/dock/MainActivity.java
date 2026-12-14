@@ -266,10 +266,13 @@ public final class MainActivity extends Activity {
         row4.addView(floatState, flp);
         root.addView(row4);
 
+        root.addView(ballLookRow("大小", new int[]{96, 128, 160, 200}, Prefs.ballSize(this), true));
+        root.addView(ballLookRow("透明", new int[]{100, 85, 70, 50}, Prefs.ballAlpha(this), false));
+
         TextView floatNote = Ui.text(this,
                 "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
-                        + "拖到哪儿就记在哪儿。代价是 overlay 抢不到焦点，面板里不能打字——"
-                        + "要输入的时候还是用 Activity 坞。",
+                        + "拖到哪儿就记在哪儿；上面两行改它的大小和透明度，点完立刻生效、位置不丢。"
+                        + "代价是 overlay 抢不到焦点，面板里不能打字——要输入的时候还是用 Activity 坞。",
                 11, Ui.DIM);
         floatNote.setLineSpacing(Ui.dp(this, 3), 1f);
         floatNote.setPadding(0, Ui.dp(this, 6), 0, 0);
@@ -296,7 +299,10 @@ public final class MainActivity extends Activity {
 
         TextView navNote = Ui.text(this,
                 "副屏没有系统导航栏，点开一个应用后没法返回。坞和面板顶部那两个「←」「⌂」"
-                        + "就是靠它发全局动作。这个服务只发这两个动作，不读屏幕内容、不听按键。",
+                        + "就是靠它发全局动作。这个服务只发这两个动作，不读屏幕内容、不听按键。\n"
+                        + "「⌂」不是发系统 HOME —— 无障碍的全局 HOME 只作用在主屏，副屏没有系统桌面，"
+                        + "按下去会露出一块全黑。所以「⌂」做的是把副驾屏自己的默认界面（"
+                        + NavService.PASSENGER_PKG + "）重新拉起来。",
                 11, Ui.DIM);
         navNote.setLineSpacing(Ui.dp(this, 3), 1f);
         navNote.setPadding(0, Ui.dp(this, 6), 0, 0);
@@ -424,7 +430,7 @@ public final class MainActivity extends Activity {
             }
             FloatBallService.start(this);
             status.setText("悬浮球启动中…目标 display " + Prefs.targetDisplay(this)
-                    + "\n副屏上会出现一个蓝色圆球，拖到顺手的位置就行。");
+                    + "\n副屏上会出现一个圆形图标球，拖到顺手的位置就行。");
         } else {
             Prefs.setFloatBall(this, false);
             FloatBallService.stop(this);
@@ -606,8 +612,9 @@ public final class MainActivity extends Activity {
 
                 @Override
                 public void onHome() {
-                    if (!NavService.home()) {
-                        toast("「主页」要先去主界面第 9 节开启无障碍服务");
+                    String err = NavService.home(MainActivity.this, id);
+                    if (err != null) {
+                        toast(err);
                     }
                 }
             });
@@ -642,6 +649,59 @@ public final class MainActivity extends Activity {
             }
             pres = null;
         }
+    }
+
+    /** 悬浮球外观的一行档位：size=true 改直径（px），false 改不透明度（%）。 */
+    private View ballLookRow(String label, int[] values, int cur, final boolean size) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 8), 0, 0);
+        row.addView(Ui.text(this, label, 11, Ui.DIM), new LinearLayout.LayoutParams(
+                Ui.dp(this, 38), ViewGroup.LayoutParams.WRAP_CONTENT));
+        for (final int v : values) {
+            TextView chip = Ui.chip(this, size ? (v + "px") : (v + "%"), cur == v,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View x) {
+                            if (size) {
+                                applyBallSize(v);
+                            } else {
+                                applyBallAlpha(v);
+                            }
+                        }
+                    });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.rightMargin = Ui.dp(this, 10);
+            row.addView(chip, clp);
+        }
+        return row;
+    }
+
+    private void applyBallSize(int px) {
+        Prefs.setBallSize(this, px);
+        pushBallLook("悬浮球大小：" + px + " px");
+    }
+
+    private void applyBallAlpha(int pct) {
+        Prefs.setBallAlpha(this, pct);
+        pushBallLook("悬浮球不透明度：" + pct + "%");
+    }
+
+    /** 让正在跑的球就地换外观；重建界面只为刷新档位高亮。 */
+    private void pushBallLook(String what) {
+        boolean running = FloatBallService.isRunning();
+        if (running) {
+            try {
+                Intent i = new Intent(this, FloatBallService.class);
+                i.setAction(FloatBallService.ACTION_REFRESH);
+                startService(i);
+            } catch (Throwable ignored) {
+            }
+        }
+        sPendingStatus = what + (running ? "，已生效。" : "（悬浮球没开，下次开启时生效）");
+        recreate();
     }
 
     private View scaleRow(final boolean dock, float cur) {
