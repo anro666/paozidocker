@@ -37,7 +37,6 @@
 | 2 | 仪表屏 | 1920×720 | OWN_CONTENT_ONLY、**SECURE** |
 | **3** | **副驾屏** | **1920×720** | OWN_CONTENT_ONLY、SECURE |
 | 4 | HDMI 外接 | 1920×1080 | PRESENTATION |
-| 5/6 | 跑跑桌面建的虚拟屏 | — | **PRIVATE**（owner: paopao） |
 
 关键在于 display 3 **不是 `FLAG_PRIVATE`**，`dumpsys car_service` 里三块物理屏都是 `is unrestricted`，
 所以任何应用都能往上投放 Activity。实车已验证：
