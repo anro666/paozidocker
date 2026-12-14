@@ -175,18 +175,23 @@ input -d 3 keyevent 4      # KEYCODE_BACK，只作用于 display 3
 
 adb 不通时不发任何返回，只 toast 命令与原因，不会误退主屏应用。
 
-**`⌂` 不能发全局 HOME**（1.9 起）：`GLOBAL_ACTION_HOME` 只作用主屏，副屏会被退成一块黑。
-1.22 起改成把 HOME 键**投到那块屏**，让系统自己的桌面回来：
+**`⌂` 既不能发全局 HOME、也不能给副屏投 HOME 键**：
+
+- `GLOBAL_ACTION_HOME` 只作用主屏（1.9 起就不用它了）
+- `input -d 3 keyevent 3` 更糟：副屏没注册 home activity，键按下去当前任务被清掉、没人接管，
+  整块屏**直接黑掉**（1.22 踩过这个坑）
+- 进程内 `startActivity` + `setLaunchDisplayId(3)` 会被 Android 10 的后台启动限制吃掉：
+  命令照发、不报错、界面不动，看起来就是「只关掉了面板」（1.21 及更早）
+
+1.23 起走 adb 直接把那块屏的桌面拉起来：
 
 ```bash
-input -d 3 keyevent 3            # KEYCODE_HOME → display 3
+cmd package resolve-activity --brief com.leapmotor.copilotshowapp   # 取 包/Activity，结果缓存
+am start --display 3 -n com.leapmotor.copilotshowapp/.MainActivity  # 已在前面的 task 会被提起
 ```
 
-投完 350ms 回读 `dumpsys window displays` 的 `mCurrentFocus`，确认前台已经是
-`com.leapmotor.copilotshowapp` 才算成功；有的屏没注册 home，这时退回
-`getLaunchIntentForPackage` + `setLaunchDisplayId(3)` 直接把它拉起来。
-
-`⌂` 因此和 `←` 一样依赖 adb。包名换了就改 `NavService.PASSENGER_PKG` 一处。
+`am start` 是 shell 身份、显式指定 display，不受后台启动限制。`⌂` 因此和 `←` 一样依赖 adb；
+adb 不通时退回进程内启动，再不行只 toast 原因。包名换了就改 `NavService.PASSENGER_PKG` 一处。
 
 ### 缩放
 
@@ -325,8 +330,8 @@ adb shell am start --user 10 --display 3 -n com.c11.dock/.DockActivity    # 直�
 - **悬浮球面板不能输入文字**：overlay 必须 `FLAG_NOT_FOCUSABLE`，没有焦点就弹不出输入法。
   要打字（搜索之类）还是用 Activity 坞。
 - 悬浮球挂在选中的那块屏，换屏需先关闭再开启。
-- `←` / `⌂` 都依赖 adb（HOME 键要投到副屏）；adb 不通时只 toast 原因，不会误退主屏。
-- `⌂` 投 HOME 到副屏，桌面是 `com.leapmotor.copilotshowapp`；不是这个包就改 `NavService.PASSENGER_PKG`。
+- `←` / `⌂` 都依赖 adb（`⌂` 是 `am start --display`）；adb 不通时只 toast 原因，不会误退主屏。
+- `⌂` 拉起 `com.leapmotor.copilotshowapp` 的 launcher activity 到副屏；不是这个包就改 `NavService.PASSENGER_PKG`。
 
 ## 重新构建
 
@@ -391,7 +396,8 @@ build.sh
 | 1.19 | 修毛玻璃偶发失效：模糊 flag 不再受异步探测结果影响 |
 | 1.20 | 玻璃蒙版 72%→66%、模糊半径 26dp，模糊看得见了；系统没开模糊可点一下用 adb 打开 |
 | 1.21 | 加「透明度」进度条（0–90）实时调玻璃浓淡；玻璃色加「自动」跟系统深浅色 |
-| 1.22 | `⌂` 改为把 HOME 键投到副屏，真正退到 copilotshowapp |
+| 1.22 | `⌂` 改为把 HOME 键投到副屏（实测会把副屏投黑，1.23 撤销） |
+| 1.23 | `⌂` 改为 adb `am start --display` 拉起 copilotshowapp，不再发 HOME |
 
 ## 来源
 

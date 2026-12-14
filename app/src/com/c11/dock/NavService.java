@@ -24,6 +24,8 @@ public final class NavService extends AccessibilityService {
 
     /** 副驾屏自己的界面：那条侧栏、边角窗口都是它画的，初始画面也归它。 */
     static final String PASSENGER_PKG = "com.leapmotor.copilotshowapp";
+    /** copilotshowapp 的 launcher 组件名，第一次问 adb 拿到后缓存。 */
+    private static String passengerComp = null;
 
     private static volatile NavService instance;
 
@@ -153,27 +155,65 @@ public final class NavService extends AccessibilityService {
             return s != null && s.performGlobalAction(GLOBAL_ACTION_HOME)
                     ? null : "主屏 HOME 失败，检查无障碍服务有没有开";
         }
-        // 副驾屏的「桌面」就是 copilotshowapp 自己。最正统的办法是把 HOME 键投到那块屏，
-        // 让系统把它拉回来（走的是「←」同一条 adb 通道）；有的屏没注册 home，
-        // 那就退一步直接 startActivity 把它的 launcher 打起来。
-        LocalAdb.Result r = LocalAdb.shell(c, "input -d " + displayId + " keyevent 3");
-        if (r.ok && !looksBad(r.output)) {
-            try {
-                Thread.sleep(350L);
-            } catch (InterruptedException ignored) {
-            }
-            if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
-                return null;
-            }
+        // 已经停在副驾屏自己的桌面上，就不用再按了
+        if (PASSENGER_PKG.equals(topPackageOn(c, displayId))) {
+            return NOOP;
         }
+        // 注意：**不能**给副屏发 HOME 键。这块屏没有注册 home activity，
+        // keyevent 3 只会把当前任务清掉、没人接管，整块屏直接黑掉（1.22 踩过）。
+        // 也不能用进程内 startActivity —— Android 10 起后台启动被拦，命令照发、界面不动。
+        // 唯一可靠的：从 shell 把它的 launcher activity 直接拉到那块屏上，already-running 的 task 会被提起。
+        String err = startOnDisplay(c, displayId);
+        if (err == null) {
+            return null;
+        }
+        // adb 不通就退回进程内启动，能起就起，起不来把原因带回去
         if (launchPassengerHome(c, displayId)) {
             return null;
         }
         if (launchHomeIntent(c, displayId)) {
             return null;
         }
-        return "副驾屏的桌面没起来（" + PASSENGER_PKG + " 找不到可启动的 Activity），"
-                + "那块屏上也发不出 HOME。";
+        return err;
+    }
+
+    /** 用 adb 把副驾屏桌面拉到 displayId 上；成功（或命令已发出）返回 null。 */
+    private static String startOnDisplay(Context c, int displayId) {
+        String comp = launcherComponent(c);
+        if (comp == null) {
+            return "找不到 " + PASSENGER_PKG + " 的入口 Activity，"
+                    + "adb 通道也不通，没法把那块屏的桌面拉回来。";
+        }
+        String cmd = "am start --display " + displayId + " -n " + comp;
+        LocalAdb.Result r = LocalAdb.shell(c, cmd);
+        if (!r.ok || looksBad(r.output)) {
+            return "副驾屏桌面没拉起来。\n" + (r.output == null ? "" : r.output.trim())
+                    + "\n命令：" + cmd;
+        }
+        try {
+            Thread.sleep(300L);
+        } catch (InterruptedException ignored) {
+        }
+        return null;
+    }
+
+    /** 问系统要 copilotshowapp 的 launcher 组件名（`包/Activity`），拿到就缓存。 */
+    private static String launcherComponent(Context c) {
+        if (passengerComp != null) {
+            return passengerComp;
+        }
+        LocalAdb.Result r = LocalAdb.shell(c,
+                "cmd package resolve-activity --brief " + PASSENGER_PKG);
+        if (r.ok && !TextUtils.isEmpty(r.output)) {
+            for (String line : r.output.split("\n")) {
+                String t = line.trim();
+                if (t.startsWith(PASSENGER_PKG) && t.contains("/")) {
+                    passengerComp = t;
+                    return t;
+                }
+            }
+        }
+        return null;
     }
 
     /** adb 输出里出现这些词就当这条命令没成。 */
