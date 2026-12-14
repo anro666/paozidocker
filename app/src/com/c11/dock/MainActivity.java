@@ -538,6 +538,7 @@ public final class MainActivity extends Activity {
 
         col.addView(Ui.text(this, "5. 副屏桌面", 13, Ui.DIM));
         col.addView(passengerRow());
+        col.addView(autoRescueRow());
 
         TextView floatNote = Ui.text(this,
                 "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
@@ -1195,6 +1196,38 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = Ui.dp(this, 10);
+        row.addView(st, lp);
+        return row;
+    }
+
+    /**
+     * 「启动自检副屏」开关，默认关。开了之后悬浮球服务每次启动 2.5 秒后会读一次副屏，
+     * 只在「读得到、但一个窗口都没有」时自动执行拯救那套命令；关着就完全不碰副屏。
+     */
+    private View autoRescueRow() {
+        final boolean on = Prefs.autoRescue(this);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 6), 0, 0);
+        row.addView(Ui.text(this, "启动自检", 11, Ui.DIM), new LinearLayout.LayoutParams(
+                Ui.dp(this, 52), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(Ui.chip(this, on ? "已开" : "已关", on, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Prefs.setAutoRescue(MainActivity.this, !Prefs.autoRescue(MainActivity.this));
+                sPendingStatus = Prefs.autoRescue(MainActivity.this)
+                        ? "已开：悬浮球每次启动会看一眼副屏，空着就自动拉回桌面（走 adb，慢一点）。"
+                        : "已关：启动时不再检查副屏，需要时手动点「拯救副屏桌面」。";
+                recreate();
+            }
+        }), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView st = Ui.text(this, on ? "启动时自动救空屏" : "不自动检查", 11, Ui.DIM);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = Ui.dp(this, 8);
         row.addView(st, lp);
         return row;
     }

@@ -119,9 +119,12 @@ public final class FloatBallService extends Service implements DockView.Callback
             return;
         }
         running = true;
-        // 起来 2.5 秒后看一眼副屏：真一个窗口都没有（被投黑成空屏）就把它自己的桌面救回来。
-        // 只在「读得到、但确实空着」时动手 —— 读不到（adb 没通）说明不了问题，不乱拉。
-        main.postDelayed(rescueCheck, 2500L);
+        // 自检要往副屏发一堆 adb 命令，默认是关的（设置里那个「启动自检副屏」开关）。
+        // 开了才在起来 2.5 秒后看一眼：真一个窗口都没有（被投黑成空屏）才动手救；
+        // 读不到（adb 没通）说明不了问题，不乱拉。
+        if (Prefs.autoRescue(this)) {
+            main.postDelayed(rescueCheck, 2500L);
+        }
     }
 
     private final Runnable rescueCheck = new Runnable() {

@@ -126,6 +126,15 @@ public final class Prefs {
     }
 
     /** 主界面左侧按钮上次停在哪一栏（0 投屏 / 1 悬浮球 / 2 打赏）。改了设置重建界面后还能回到原栏。 */
+    /** 悬浮球启动时是否自检副屏是否空屏（默认关，开了才有那一串 adb 动作）。 */
+    public static boolean autoRescue(Context c) {
+        return sp(c).getBoolean("auto_rescue", false);
+    }
+
+    public static void setAutoRescue(Context c, boolean on) {
+        sp(c).edit().putBoolean("auto_rescue", on).apply();
+    }
+
     public static int mainTab(Context c) {
         int v = sp(c).getInt("main_tab", 0);
         return v < 0 || v > 2 ? 0 : v;
