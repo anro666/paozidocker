@@ -173,8 +173,8 @@ public final class NavService extends AccessibilityService {
     }
 
     /**
-     * 启动自检用：只把副屏桌面拉回来 + 补一次唤醒/轻点，**不改侧栏 appop**。
-     * 侧栏可能是用户自己「隐藏侧栏」关掉的，自检不能顺手把用户关掉的栏又打开。
+     * 只把副屏桌面拉回来 + 补一次唤醒/轻点，**不改侧栏 appop**。
+     * 侧栏可能是用户想隐藏的，所以和「拯救并恢复侧栏」分开成两个按钮。
      */
     static String rescueDesktop(Context c, int displayId) {
         return bringBack(c, displayId, true);

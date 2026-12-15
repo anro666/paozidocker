@@ -126,13 +126,13 @@ public final class Prefs {
     }
 
     /** 主界面左侧按钮上次停在哪一栏（0 投屏 / 1 悬浮球 / 2 打赏）。改了设置重建界面后还能回到原栏。 */
-    /** 悬浮球启动时是否自检副屏是否空屏（默认关；「隐藏侧栏」成功时会自动打开）。 */
-    public static boolean autoRescue(Context c) {
-        return sp(c).getBoolean("auto_rescue", false);
+    /** 点开悬浮球面板时默认是不是全屏（false = 小窗）。 */
+    public static boolean panelDefaultFull(Context c) {
+        return sp(c).getBoolean("panel_open_full", false);
     }
 
-    public static void setAutoRescue(Context c, boolean on) {
-        sp(c).edit().putBoolean("auto_rescue", on).apply();
+    public static void setPanelDefaultFull(Context c, boolean full) {
+        sp(c).edit().putBoolean("panel_open_full", full).apply();
     }
 
     public static int mainTab(Context c) {

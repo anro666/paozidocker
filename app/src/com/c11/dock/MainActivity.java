@@ -1,13 +1,11 @@
 package com.c11.dock;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.ActivityOptions;
 import android.app.AppOpsManager;
 import android.app.Presentation;
 import android.content.Context;
 import android.content.ComponentName;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -416,7 +414,7 @@ public final class MainActivity extends Activity {
         row3.addView(Ui.button(this, "隐藏侧栏", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                hideBarWithPrompt();
+                setBar(true);
             }
         }));
         row3.addView(Ui.button(this, "恢复侧栏", new View.OnClickListener() {
@@ -431,7 +429,6 @@ public final class MainActivity extends Activity {
         blp.leftMargin = Ui.dp(this, 12);
         row3.addView(barState, blp);
         col.addView(row3);
-        col.addView(autoRescueRow());
 
         TextView barNote = Ui.text(this,
                 "点一下就行：App 自己连本机 adb（127.0.0.1:5555）执行 appops，不用 root、不用电脑。"
@@ -537,6 +534,7 @@ public final class MainActivity extends Activity {
         col.addView(panelBgRow());
         col.addView(panelTintRow());
         col.addView(panelOpacityRow());
+        col.addView(panelOpenModeRow());
         col.addView(Ui.space(this, 12));
 
         col.addView(Ui.text(this, "5. 副屏桌面", 13, Ui.DIM));
@@ -547,6 +545,8 @@ public final class MainActivity extends Activity {
                         + "拖到哪儿就记在哪儿；上面改大小和透明度，点完立刻生效、位置不丢。\n"
                         + "面板顶部的「全屏」会把面板铺满整块副屏，同一个键随即变成「缩小」，点一下回到默认半屏；"
                         + "全屏前后都是同一块毛玻璃窗口，模糊不会掉。\n"
+                        + "「打开方式」决定每次点开悬浮球时先出现小窗还是全屏，默认小窗；面板里那个图标随时能切。\n"
+                        + "「打开方式」决定每次点开悬浮球时先出现小窗还是全屏，默认小窗；面板里那个图标随时能切。\n"
                         + "「毛玻璃 / 纯色」决定要不要模糊身后的应用；玻璃颜色里的「黑 / 白」只是给这块玻璃染色，"
                         + "选的还是毛玻璃，模糊照旧，不会变成一块实心色板；「自动」则跟着系统深浅色走。\n"
                         + "「透明度」那根进度条管的就是这层蒙版的浓淡：往右越透、越能看见身后的模糊，"
@@ -714,37 +714,6 @@ public final class MainActivity extends Activity {
                     + getPackageName() + "/.NavService\n"
                     + "settings put secure accessibility_enabled 1");
         }
-    }
-
-    /**
-     * 点「隐藏侧栏」：副屏桌面平时是侧栏顺带拉起来的，藏了之后重启车机会黑屏。
-     * 所以先弹窗问一句要不要同时开「启动自检」，用户选了才动。
-     */
-    private void hideBarWithPrompt() {
-        if (Prefs.autoRescue(this)) {
-            setBar(true);
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("隐藏侧栏的同时打开「启动自检」？")
-                .setMessage("副屏桌面平时是侧栏顺带拉起来的，隐藏侧栏后重启车机副屏会黑屏。\n\n"
-                        + "启动自检会在悬浮球启动 2.5 秒后看一眼副屏：空着就自动把桌面拉回来"
-                        + "（只拉桌面，不会把侧栏打开）。")
-                .setPositiveButton("打开并隐藏", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        Prefs.setAutoRescue(MainActivity.this, true);
-                        setBar(true);
-                    }
-                })
-                .setNegativeButton("仅隐藏", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        setBar(true);
-                    }
-                })
-                .setNeutralButton("取消", null)
-                .show();
     }
 
     /** 通过本机 adb 通道改 appops，切掉/恢复副屏那条侧栏。 */
@@ -1206,26 +1175,33 @@ public final class MainActivity extends Activity {
      * 走的就是 adb `am start --display`，和 `⌂` 同一条路径，只是给了个随时能点的入口。
      */
     private View passengerRow() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, Ui.dp(this, 8), 0, 0);
+
+        col.addView(passengerBtn("拯救副屏桌面", false, "只把桌面拉回来，不动侧栏权限"));
+        col.addView(passengerBtn("拯救副屏桌面并恢复侧栏", true, "拉桌面，同时把侧栏的 appops 放回 allow"));
+        col.addView(passengerBtn("打开 / 关闭侧栏", null, "按当前状态切换：隐藏着就打开，显示着就隐藏"));
+        return col;
+    }
+
+    /** 副屏桌面那一节的一行：按钮 + 右侧说明文字。 */
+    private View passengerBtn(String label, final Boolean withSidebar, String desc) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(this, 8), 0, 0);
-        row.addView(Ui.button(this, "拯救副屏桌面", new View.OnClickListener() {
+        row.setPadding(0, Ui.dp(this, 5), 0, 0);
+        row.addView(Ui.button(this, label, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                rescuePassenger();
+                if (withSidebar == null) {
+                    toggleBar();
+                } else {
+                    rescuePassenger(withSidebar);
+                }
             }
         }));
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp2.leftMargin = Ui.dp(this, 8);
-        row.addView(Ui.button(this, "恢复侧边栏", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                restoreNavBarNow();
-            }
-        }), lp2);
-        TextView st = Ui.text(this, "副屏黑了、⌂拉不回时点它", 11, Ui.DIM);
+        TextView st = Ui.text(this, desc, 11, Ui.DIM);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = Ui.dp(this, 10);
@@ -1233,64 +1209,11 @@ public final class MainActivity extends Activity {
         return row;
     }
 
-    /**
-     * 「启动自检」开关。开了之后悬浮球服务每次启动 2.5 秒后会读一次副屏，
-     * 只在「读得到、但一个窗口都没有」时把桌面拉回来（不碰侧栏权限）；
-     * 关着就完全不碰副屏。默认关，但「隐藏侧栏」成功时会自动打开 ——
-     * 副屏的桌面平时是侧栏顺带拉起来的，侧栏藏了开机就黑屏。
-     */
-    private View autoRescueRow() {
-        final boolean on = Prefs.autoRescue(this);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(this, 6), 0, 0);
-        row.addView(Ui.text(this, "启动自检", 11, Ui.DIM), new LinearLayout.LayoutParams(
-                Ui.dp(this, 52), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(Ui.chip(this, on ? "已开" : "已关", on, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Prefs.setAutoRescue(MainActivity.this, !Prefs.autoRescue(MainActivity.this));
-                sPendingStatus = Prefs.autoRescue(MainActivity.this)
-                        ? "已开：悬浮球每次启动会看一眼副屏，空着就自动拉回桌面（走 adb）。"
-                        : "已关：启动时不再检查副屏（隐藏侧栏后开机会黑屏，建议保持开启）。";
-                recreate();
-            }
-        }), new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView st = Ui.text(this, on ? "空屏时自动拉回桌面" : "不自动检查", 11, Ui.DIM);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = Ui.dp(this, 8);
-        row.addView(st, lp);
-        return row;
-    }
-
-    /**
-     * 副屏左侧那条侧栏是 copilotshowapp 用 SYSTEM_ALERT_WINDOW 叠的悬浮窗，
-     * appops 被 deny 就整条消失。这里把权限放回 allow，让它重新出现。
-     */
-    private void restoreNavBarNow() {
-        status.setText("正在恢复副屏侧边栏…");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final String err = NavService.restoreNavBar(MainActivity.this);
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (err == null) {
-                            status.setText("侧边栏权限已放回 allow（"
-                                    + NavService.NAVBAR_PKG + " 的 "
-                                    + NavService.OP_OVERLAY + "），那条侧栏应该已经回来了。");
-                        } else {
-                            status.setText("侧边栏没恢复：\n" + err);
-                        }
-                    }
-                });
-            }
-        }, "restore-navbar").start();
+    /** 「打开 / 关闭侧栏」：看 appops 现状决定是恢复还是隐藏。 */
+    private void toggleBar() {
+        int mode = barMode();
+        boolean hidden = (mode == AppOpsManager.MODE_IGNORED || mode == AppOpsManager.MODE_ERRORED);
+        setBar(!hidden);
     }
 
     /** 那个屏现在该按哪块算：设置里选过就用选的，没选就取第一块非主屏。 */
@@ -1313,13 +1236,16 @@ public final class MainActivity extends Activity {
         return Display.DEFAULT_DISPLAY;
     }
 
-    private void rescuePassenger() {
+    private void rescuePassenger(final boolean withSidebar) {
         final int d = rescueDisplay();
-        status.setText("正在把副屏桌面拉回来（display " + d + "）…");
+        status.setText((withSidebar ? "正在拉回副屏桌面并恢复侧栏（display " + d + "）…"
+                : "正在拉回副屏桌面（display " + d + "）…"));
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final String err = NavService.rescue(MainActivity.this, d);
+                final String err = withSidebar
+                        ? NavService.rescue(MainActivity.this, d)
+                        : NavService.rescueDesktop(MainActivity.this, d);
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -1338,6 +1264,50 @@ public final class MainActivity extends Activity {
                 });
             }
         }, "rescue-adb").start();
+    }
+
+    /** 面板打开时的默认大小：小窗（半屏）/ 全屏。只是点开那一刻的初始状态，面板里还能切换。 */
+    private View panelOpenModeRow() {
+        final boolean full = Prefs.panelDefaultFull(this);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 8), 0, 0);
+        row.addView(Ui.text(this, "打开方式", 11, Ui.DIM), new LinearLayout.LayoutParams(
+                Ui.dp(this, 60), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        String[] names = {"小窗", "全屏"};
+        boolean[] values = {false, true};
+        for (int k = 0; k < names.length; k++) {
+            final boolean v = values[k];
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (k > 0) {
+                lp.leftMargin = Ui.dp(this, 8);
+            }
+            row.addView(Ui.chip(this, names[k], full == v, new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    applyPanelOpenMode(v);
+                }
+            }), lp);
+        }
+
+        TextView st = Ui.text(this, full ? "点开就是全屏" : "点开默认半屏小窗", 11, Ui.DIM);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stlp.leftMargin = Ui.dp(this, 10);
+        row.addView(st, stlp);
+        return row;
+    }
+
+    private void applyPanelOpenMode(boolean full) {
+        Prefs.setPanelDefaultFull(this, full);
+        sPendingStatus = full
+                ? "面板打开方式：全屏。重新点开悬浮球面板时铺满那块屏，面板里还能点图标切回小窗。"
+                : "面板打开方式：小窗。重新点开悬浮球面板时是半屏，面板里还能点图标全屏。";
+        recreate();
     }
 
     private void applyPanelTint(int tint) {
