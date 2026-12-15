@@ -61,8 +61,10 @@ public final class MainActivity extends Activity {
     /** 左侧三个按钮对应三栏，点哪个只显示哪一栏。 */
     private static final int TAB_DOCK = 0;
     private static final int TAB_BALL = 1;
-    private static final int TAB_DONATE = 2;
-    private static final String[] TAB_LABELS = {"应用坞投屏设置", "悬浮球设置", "赞赏作者"};
+    private static final int TAB_LEGACY = 2;
+    private static final int TAB_ABOUT = 3;
+    /** 第三页「旧版投屏功能」，第四页「关于」固定放最后。 */
+    private static final String[] TAB_LABELS = {"应用坞投屏设置", "悬浮球设置", "旧版投屏功能", "关于"};
     private int tabIndex = TAB_DOCK;   // 真正取值在 onCreate 里（字段初始化时 Activity 还没 attach，不能碰 Context）
     private LinearLayout[] pages;
     private TextView[] navButtons;
@@ -133,7 +135,9 @@ public final class MainActivity extends Activity {
         page.setPadding(Ui.dp(this, 22), Ui.dp(this, 16), Ui.dp(this, 22), Ui.dp(this, 12));
 
         page.addView(Ui.title(this, "狍子多屏应用坞", 24));
-        TextView sub = Ui.text(this, "选一块屏，把应用坞投上去；坞里点图标就在那块屏打开。", 13, Ui.DIM);
+        TextView sub = Ui.text(this,
+                "选一块屏，把应用坞投上去；坞里点图标就在那块屏打开。常用设置在第一页，旧版投屏功能在第三页。",
+                13, Ui.DIM);
         sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
         page.addView(sub);
         TextView models = Ui.text(this,
@@ -210,9 +214,13 @@ public final class MainActivity extends Activity {
         pages[TAB_BALL].setOrientation(LinearLayout.VERTICAL);
         buildBallColumn(pages[TAB_BALL]);
 
-        pages[TAB_DONATE] = new LinearLayout(this);
-        pages[TAB_DONATE].setOrientation(LinearLayout.VERTICAL);
-        pages[TAB_DONATE].addView(donateBox(),
+        pages[TAB_LEGACY] = new LinearLayout(this);
+        pages[TAB_LEGACY].setOrientation(LinearLayout.VERTICAL);
+        buildLegacyColumn(pages[TAB_LEGACY]);
+
+        pages[TAB_ABOUT] = new LinearLayout(this);
+        pages[TAB_ABOUT].setOrientation(LinearLayout.VERTICAL);
+        pages[TAB_ABOUT].addView(aboutBox(),
                 new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -290,7 +298,32 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 赞赏页：只有一张赞赏码，按原比例显示，不做点击放大。 */
+    /** 关于页（固定最后一页）：最上面是版本号，下面是赞赏码。 */
+    private View aboutBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, 0, 0, 0);
+
+        TextView v = Ui.text(this, "版本号：v" + versionName(), 16, Ui.FG);
+        v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        box.addView(v);
+        box.addView(Ui.space(this, 16));
+
+        box.addView(Ui.text(this, "赞赏作者", 13, Ui.DIM));
+        box.addView(donateBox());
+        return box;
+    }
+
+    /** 当前安装包的 versionName（来自 build.sh 的 VER_NAME）。 */
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    /** 赞赏码：按原比例显示，不做点击放大。 */
     private View donateBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -309,65 +342,39 @@ public final class MainActivity extends Activity {
         return box;
     }
 
-    /** 第一栏：屏幕选择、投放、缩放、筛选、开机自启、侧栏、返回 / 主页键。 */
+    /**
+     * 第一页：悬浮球开关 → 授权相关（悬浮窗 / USB 调试 / 无障碍 / 副屏桌面）→ 最后才是缩放。
+     * 原第一页的「目标屏幕 / 投放 / 应用列表筛选」已挪到第三页「旧版投屏功能」。
+     */
     private void buildDockColumn(LinearLayout col) {
-        col.addView(Ui.text(this, "1. 目标屏幕", 13, Ui.DIM));
-        listBox = new LinearLayout(this);
-        listBox.setOrientation(LinearLayout.VERTICAL);
-        col.addView(listBox);
-        col.addView(Ui.space(this, 14));
-
-        col.addView(Ui.text(this, "2. 投放", 13, Ui.DIM));
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 64));
-        pillLp.topMargin = Ui.dp(this, 12);
-        col.addView(Ui.pillButton(this, "投到所选屏", 64, 18, new View.OnClickListener() {
+        // 1. 悬浮球常驻开关（原第二页第 1 项）
+        col.addView(Ui.text(this, "1. 悬浮球", 13, Ui.DIM));
+        LinearLayout row4 = new LinearLayout(this);
+        row4.setOrientation(LinearLayout.HORIZONTAL);
+        row4.setGravity(Gravity.CENTER_VERTICAL);
+        row4.setPadding(0, Ui.dp(this, 6), 0, 0);
+        row4.addView(Ui.button(this, "开启", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                sendDock();
-            }
-        }), pillLp);
-        col.addView(Ui.space(this, 8));
-
-        LinearLayout row1 = new LinearLayout(this);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.setGravity(Gravity.CENTER);
-        row1.addView(Ui.button(this, "备用：Presentation", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showPresentation(selected);
+                setFloat(true);
             }
         }));
-        row1.addView(Ui.button(this, "关闭副屏坞", new View.OnClickListener() {
+        row4.addView(Ui.button(this, "关闭", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                closeDock();
+                setFloat(false);
             }
         }));
-        col.addView(row1);
+        floatState = Ui.text(this, "", 12, Ui.DIM);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.leftMargin = Ui.dp(this, 12);
+        row4.addView(floatState, flp);
+        col.addView(row4);
         col.addView(Ui.space(this, 16));
 
-        col.addView(Ui.text(this, "3. 主界面缩放", 13, Ui.DIM));
-        col.addView(scaleRow(false, Prefs.scale(this)));
-        col.addView(Ui.space(this, 14));
-
-        col.addView(Ui.text(this, "4. 副屏坞缩放", 13, Ui.DIM));
-        col.addView(scaleRow(true, Prefs.dockScale(this)));
-        col.addView(Ui.space(this, 14));
-
-        col.addView(Ui.text(this, "5. 应用列表筛选", 13, Ui.DIM));
-        col.addView(filterRow(Prefs.filterMode(this)));
-        TextView filterNote = Ui.text(this,
-                "「仅第三方」只列你自己装的；「含自带」再放回分区里的非厂商应用"
-                        + "（QQ音乐、哔哩哔哩这种 tencent/bili 包名的，装在哪个分区都会出来）；"
-                        + "「全部」连 com.android.* / com.leapmotor.* 这类系统组件一起列出。",
-                11, Ui.DIM);
-        filterNote.setLineSpacing(Ui.dp(this, 3), 1f);
-        filterNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        col.addView(filterNote);
-        col.addView(Ui.space(this, 16));
-
-        col.addView(Ui.text(this, "6. 开机自动投放", 13, Ui.DIM));
+        // 2. 开机自动投放（含「显示在其他应用上层」悬浮窗授权）
+        col.addView(Ui.text(this, "2. 开机自动投放", 13, Ui.DIM));
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setGravity(Gravity.CENTER_VERTICAL);
@@ -406,8 +413,10 @@ public final class MainActivity extends Activity {
             }
         }));
         col.addView(row2);
+        col.addView(Ui.space(this, 16));
 
-        // USB 调试永久授权：把本应用的 adb 公钥写进系统 adb_keys，重启后就不用再手动点「允许」
+        // 3. USB 调试永久授权：把本应用的 adb 公钥写进系统 adb_keys，重启后就不用再手动点「允许」
+        col.addView(Ui.text(this, "3. USB 调试永久授权", 13, Ui.DIM));
         LinearLayout rowUsb = new LinearLayout(this);
         rowUsb.setOrientation(LinearLayout.HORIZONTAL);
         rowUsb.setGravity(Gravity.CENTER_VERTICAL);
@@ -437,7 +446,8 @@ public final class MainActivity extends Activity {
         col.addView(usbNote);
         col.addView(Ui.space(this, 16));
 
-        col.addView(Ui.text(this, "7. 返回 / 主页键", 13, Ui.DIM));
+        // 4. 返回 / 主页键（无障碍授权）
+        col.addView(Ui.text(this, "4. 返回 / 主页键", 13, Ui.DIM));
         LinearLayout row5 = new LinearLayout(this);
         row5.setOrientation(LinearLayout.HORIZONTAL);
         row5.setGravity(Gravity.CENTER_VERTICAL);
@@ -473,66 +483,103 @@ public final class MainActivity extends Activity {
         col.addView(navNote);
         col.addView(Ui.space(this, 16));
 
+        // 5. 副屏桌面（原第二页第 5 项）
+        col.addView(Ui.text(this, "5. 副屏桌面", 13, Ui.DIM));
+        col.addView(passengerRow());
+        col.addView(Ui.space(this, 16));
+
+        // 6 / 7. 缩放放最后
+        col.addView(Ui.text(this, "6. 主界面缩放", 13, Ui.DIM));
+        col.addView(scaleRow(false, Prefs.scale(this)));
+        col.addView(Ui.space(this, 14));
+
+        col.addView(Ui.text(this, "7. 副屏坞缩放", 13, Ui.DIM));
+        col.addView(scaleRow(true, Prefs.dockScale(this)));
+        col.addView(Ui.space(this, 16));
+
         TextView note = Ui.text(this,
                 "说明\n"
                         + "· 坞是普通 Activity，靠 setLaunchDisplayId 投到副屏；点图标把目标应用投到同一块屏，"
                         + "全程 AOSP 公开 API，不需要 root / 系统签名。\n"
                         + "· 关掉坞，副屏会回到底下原来那个界面。\n"
                         + "· 副屏右侧那条侧栏属于 " + BAR_PKG + "（普通 APPLICATION_OVERLAY 窗口），"
-                        + "在「悬浮球设置 → 5. 副屏桌面」里用「隐藏侧栏 / 恢复侧栏」通过本机 adb 的 appops 开关。\n"
+                        + "在上面第 5 节「副屏桌面」里用「隐藏侧栏 / 恢复侧栏」通过本机 adb 的 appops 开关。\n"
+                        + "· 目标屏幕、投放、应用列表筛选挪到了第三页「旧版投屏功能」。\n"
                         + "· adb 通道只用在本机回环，不开端口、不连外网；密钥存在应用私有目录里。",
                 11, Ui.DIM);
         note.setLineSpacing(Ui.dp(this, 3), 1f);
         col.addView(note);
     }
 
-    /** 第二栏：悬浮球的开关、大小、透明度、图标、历史、面板玻璃，全归这里。 */
+    /** 第三页：旧版投屏功能（原第一页的 目标屏幕 / 投放 / 应用列表筛选）。 */
+    private void buildLegacyColumn(LinearLayout col) {
+        col.addView(Ui.text(this, "1. 目标屏幕", 13, Ui.DIM));
+        listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(listBox);
+        col.addView(Ui.space(this, 14));
+
+        col.addView(Ui.text(this, "2. 投放", 13, Ui.DIM));
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 64));
+        pillLp.topMargin = Ui.dp(this, 12);
+        col.addView(Ui.pillButton(this, "投到所选屏", 64, 18, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sendDock();
+            }
+        }), pillLp);
+        col.addView(Ui.space(this, 8));
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setGravity(Gravity.CENTER);
+        row1.addView(Ui.button(this, "备用：Presentation", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showPresentation(selected);
+            }
+        }));
+        row1.addView(Ui.button(this, "关闭副屏坞", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                closeDock();
+            }
+        }));
+        col.addView(row1);
+        col.addView(Ui.space(this, 16));
+
+        col.addView(Ui.text(this, "3. 应用列表筛选", 13, Ui.DIM));
+        col.addView(filterRow(Prefs.filterMode(this)));
+        TextView filterNote = Ui.text(this,
+                "「仅第三方」只列你自己装的；「含自带」再放回分区里的非厂商应用"
+                        + "（QQ音乐、哔哩哔哩这种 tencent/bili 包名的，装在哪个分区都会出来）；"
+                        + "「全部」连 com.android.* / com.leapmotor.* 这类系统组件一起列出。",
+                11, Ui.DIM);
+        filterNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        filterNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        col.addView(filterNote);
+        col.addView(Ui.space(this, 16));
+    }
+
+    /** 第二页：悬浮球的外观、图标、应用面板（常驻开关和副屏桌面已挪到第一页）。 */
     private void buildBallColumn(LinearLayout col) {
-
-        col.addView(Ui.text(this, "1. 常驻开关", 13, Ui.DIM));
-        LinearLayout row4 = new LinearLayout(this);
-        row4.setOrientation(LinearLayout.HORIZONTAL);
-        row4.setGravity(Gravity.CENTER_VERTICAL);
-        row4.setPadding(0, Ui.dp(this, 6), 0, 0);
-        row4.addView(Ui.button(this, "开启", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                setFloat(true);
-            }
-        }));
-        row4.addView(Ui.button(this, "关闭", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                setFloat(false);
-            }
-        }));
-        floatState = Ui.text(this, "", 12, Ui.DIM);
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        flp.leftMargin = Ui.dp(this, 12);
-        row4.addView(floatState, flp);
-        col.addView(row4);
-        col.addView(Ui.space(this, 12));
-
-        col.addView(Ui.text(this, "2. 外观", 13, Ui.DIM));
+        col.addView(Ui.text(this, "1. 外观", 13, Ui.DIM));
         col.addView(ballLookRow("大小", new int[]{96, 128, 160, 200}, Prefs.ballSize(this), true));
         col.addView(ballLookRow("透明", new int[]{100, 85, 70, 50}, Prefs.ballAlpha(this), false));
         col.addView(Ui.space(this, 12));
 
-        col.addView(Ui.text(this, "3. 图标", 13, Ui.DIM));
+        col.addView(Ui.text(this, "2. 图标", 13, Ui.DIM));
         col.addView(ballIconRow());
         col.addView(ballHistoryRow());
         col.addView(Ui.space(this, 12));
 
-        col.addView(Ui.text(this, "4. 应用面板", 13, Ui.DIM));
+        col.addView(Ui.text(this, "3. 应用面板", 13, Ui.DIM));
         col.addView(panelBgRow());
         col.addView(panelTintRow());
         col.addView(panelOpacityRow());
         col.addView(panelOpenModeRow());
         col.addView(Ui.space(this, 12));
-
-        col.addView(Ui.text(this, "5. 副屏桌面", 13, Ui.DIM));
-        col.addView(passengerRow());
 
         TextView floatNote = Ui.text(this,
                 "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
@@ -648,7 +695,7 @@ public final class MainActivity extends Activity {
     private void setFloat(boolean on) {
         if (on) {
             if (!Settings.canDrawOverlays(this)) {
-                status.setText("先给「显示在其他应用上层」授权（第 6 节的「去授权」），"
+                status.setText("先给「显示在其他应用上层」授权（第一页「2. 开机自动投放」里的「系统页 / adb 授权」），"
                         + "悬浮球才挂得到副屏上。");
                 return;
             }
@@ -1816,7 +1863,7 @@ public final class MainActivity extends Activity {
                         refreshOverlayState();
                         if (fOk != null) {
                             status.setText("悬浮窗已授权。\n" + fOk
-                                    + "\n切到左边「悬浮球设置」点「开启」，副屏上就有球了。"
+                                    + "\n回到第一页「1. 悬浮球」点「开启」，副屏上就有球了。"
                                     + adbKeyNote());
                         } else if (fOut != null && fOut.length() > 0 && fOut.contains("Exception")) {
                             status.setText("adb 通道出错：" + fOut);

@@ -143,14 +143,14 @@ public final class Prefs {
         sp(c).edit().putBoolean("auto_rescue", on).apply();
     }
 
-    /** 主界面左侧按钮上次停在哪一栏（0 投屏 / 1 悬浮球 / 2 打赏）。改了设置重建界面后还能回到原栏。 */
+    /** 主界面左侧按钮上次停在哪一栏（0 投屏设置 / 1 悬浮球设置 / 2 旧版投屏功能 / 3 关于）。 */
     public static int mainTab(Context c) {
         int v = sp(c).getInt("main_tab", 0);
-        return v < 0 || v > 2 ? 0 : v;
+        return v < 0 || v > 3 ? 0 : v;
     }
 
     public static void setMainTab(Context c, int v) {
-        sp(c).edit().putInt("main_tab", v < 0 || v > 2 ? 0 : v).apply();
+        sp(c).edit().putInt("main_tab", v < 0 || v > 3 ? 0 : v).apply();
     }
 
     /** 玻璃染色：黑玻璃。 */

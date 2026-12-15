@@ -106,7 +106,7 @@ public final class FloatBallService extends Service implements DockView.Callback
         startForegroundCompat();
 
         if (!Settings.canDrawOverlays(this)) {
-            toast("没有「显示在其他应用上层」权限。回主界面第 6 节点一下「去授权」。");
+            toast("没有「显示在其他应用上层」权限。回主界面第一页「2. 开机自动投放」点「系统页 / adb 授权」。");
             stopSelf();
             return;
         }
