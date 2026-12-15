@@ -119,7 +119,38 @@ public final class FloatBallService extends Service implements DockView.Callback
             return;
         }
         running = true;
+        // 「启动自检」开着时：起来 2.5 秒后看一眼副屏，真一个窗口都没有（隐藏侧栏后开机会黑屏，
+        // 平时那块屏的桌面是侧栏顺带拉起来的）就把它拉回来。
+        // 只拉桌面 + 补唤醒，不动侧栏的 appop —— 侧栏是用户自己关的，不能替他打开。
+        if (Prefs.autoRescue(this)) {
+            main.postDelayed(rescueCheck, 2500L);
+        }
     }
+
+    private final Runnable rescueCheck = new Runnable() {
+        @Override
+        public void run() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String fg = NavService.topPackageOn(FloatBallService.this, displayId);
+                    if (!"".equals(fg)) {
+                        return;
+                    }
+                    final String err = NavService.rescueDesktop(FloatBallService.this, displayId);
+                    if (err == null || NavService.NOOP.equals(err)) {
+                        return;
+                    }
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            toast("副屏是空的，启动自检没拉回桌面：" + err);
+                        }
+                    });
+                }
+            }, "rescue-check").start();
+        }
+    };
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -153,6 +184,7 @@ public final class FloatBallService extends Service implements DockView.Callback
     @Override
     public void onDestroy() {
         running = false;
+        main.removeCallbacks(rescueCheck);
         closePanel();
         if (ball != null && wm != null) {
             try {

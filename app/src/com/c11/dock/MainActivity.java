@@ -538,6 +538,7 @@ public final class MainActivity extends Activity {
 
         col.addView(Ui.text(this, "5. 副屏桌面", 13, Ui.DIM));
         col.addView(passengerRow());
+        col.addView(autoRescueRow());
 
         TextView floatNote = Ui.text(this,
                 "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
@@ -751,9 +752,17 @@ public final class MainActivity extends Activity {
                         }
                         String detail = r.output.length() == 0 ? "adbd 无报错" : r.output;
                         if (changed) {
+                            String extra = "";
+                            if (hide && !Prefs.autoRescue(MainActivity.this)) {
+                                // 副屏的桌面平时由侧栏顺带拉起，侧栏藏了开机就没东西拉它，
+                                // 所以隐藏侧栏的同时把「启动自检」打开，免得重启后黑屏。
+                                Prefs.setAutoRescue(MainActivity.this, true);
+                                extra = "\n已同时打开「启动自检」：重启后副屏若空着会自动把桌面拉回来"
+                                        + "（只拉桌面，不会把侧栏打开）。";
+                            }
                             status.setText((hide ? "侧栏已隐藏，副屏整块 1920×720 可用了。"
                                     : "侧栏已恢复显示。")
-                                    + "\n（" + detail + "）");
+                                    + "\n（" + detail + "）" + extra);
                         } else {
                             status.setText("命令发出去了，但状态没变（当前 mode=" + fm + "）。\n"
                                     + detail + "\n"
@@ -1195,6 +1204,40 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = Ui.dp(this, 10);
+        row.addView(st, lp);
+        return row;
+    }
+
+    /**
+     * 「启动自检」开关。开了之后悬浮球服务每次启动 2.5 秒后会读一次副屏，
+     * 只在「读得到、但一个窗口都没有」时把桌面拉回来（不碰侧栏权限）；
+     * 关着就完全不碰副屏。默认关，但「隐藏侧栏」成功时会自动打开 ——
+     * 副屏的桌面平时是侧栏顺带拉起来的，侧栏藏了开机就黑屏。
+     */
+    private View autoRescueRow() {
+        final boolean on = Prefs.autoRescue(this);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 6), 0, 0);
+        row.addView(Ui.text(this, "启动自检", 11, Ui.DIM), new LinearLayout.LayoutParams(
+                Ui.dp(this, 52), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(Ui.chip(this, on ? "已开" : "已关", on, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Prefs.setAutoRescue(MainActivity.this, !Prefs.autoRescue(MainActivity.this));
+                sPendingStatus = Prefs.autoRescue(MainActivity.this)
+                        ? "已开：悬浮球每次启动会看一眼副屏，空着就自动拉回桌面（走 adb）。"
+                        : "已关：启动时不再检查副屏（隐藏侧栏后开机会黑屏，建议保持开启）。";
+                recreate();
+            }
+        }), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView st = Ui.text(this, on ? "空屏时自动拉回桌面" : "不自动检查", 11, Ui.DIM);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = Ui.dp(this, 8);
         row.addView(st, lp);
         return row;
     }

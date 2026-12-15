@@ -172,6 +172,14 @@ public final class NavService extends AccessibilityService {
         return navErr == null ? null : "桌面已拉回，但侧边栏权限没放回来：\n" + navErr;
     }
 
+    /**
+     * 启动自检用：只把副屏桌面拉回来 + 补一次唤醒/轻点，**不改侧栏 appop**。
+     * 侧栏可能是用户自己「隐藏侧栏」关掉的，自检不能顺手把用户关掉的栏又打开。
+     */
+    static String rescueDesktop(Context c, int displayId) {
+        return bringBack(c, displayId, true);
+    }
+
     /** 副驾屏左侧那条 NavBarWindow 所在的包（就是副屏桌面自己）。 */
     static final String NAVBAR_PKG = PASSENGER_PKG;
     /** 那条侧边栏靠这个 appop 才画得出来。 */
