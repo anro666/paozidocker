@@ -110,6 +110,8 @@ final class LocalAdb {
                     if (text != null) {
                         // 通道已经通了，顺手把公钥写进 adb_keys（同一条已授权通道，不会再弹窗）
                         maybePersist(ctx, s);
+                        // 照「拆狍子」的做法试一次自我提权（WRITE_SECURE_SETTINGS），不额外弹窗
+                        PrivEsc.autoTry(ctx);
                         return new Result(true, text.trim());
                     }
                     // 这条通道废了，下一轮重新握手
@@ -474,7 +476,7 @@ final class LocalAdb {
     // ---------------- 诊断 / 抢救授权 ----------------
 
     /** 我们自己公钥的文本（"base64 注释"），adbd 写进 adb_keys 的就是这一串。 */
-    private static String myKeyText(Context ctx) {
+    static String myKeyText(Context ctx) {
         try {
             return new String(pubKeyPayload(keyPair(ctx)), "UTF-8").trim();
         } catch (Throwable t) {
@@ -483,7 +485,7 @@ final class LocalAdb {
     }
 
     /** 公钥文本里空格前面那段 base64（adb_keys 里比对的就是它）。 */
-    private static String keyB64(String key) {
+    static String keyB64(String key) {
         if (key == null) {
             return "";
         }

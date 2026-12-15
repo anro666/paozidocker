@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private TextView navState;
     private TextView iconState;
     private TextView usbState;
+    private TextView privState;
     /** 选图 → 圆形取景两步的请求码。 */
     private static final int REQ_PICK_ICON = 4101;
     private static final int REQ_CROP_ICON = 4102;
@@ -444,6 +445,35 @@ public final class MainActivity extends Activity {
         usbNote.setLineSpacing(Ui.dp(this, 3), 1f);
         usbNote.setPadding(0, Ui.dp(this, 6), 0, 0);
         col.addView(usbNote);
+
+        // 1.38 实验：照「拆狍子」的 SAFEGUARD 链提权，看能不能省掉重启后的那一次 adb 授权
+        LinearLayout rowPriv = new LinearLayout(this);
+        rowPriv.setOrientation(LinearLayout.HORIZONTAL);
+        rowPriv.setGravity(Gravity.CENTER_VERTICAL);
+        rowPriv.setPadding(0, Ui.dp(this, 8), 0, 0);
+        rowPriv.addView(Ui.button(this, "提权测试（作者方法）", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                tryEscalate();
+            }
+        }));
+        privState = Ui.text(this, "", 12, Ui.DIM);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.leftMargin = Ui.dp(this, 12);
+        rowPriv.addView(privState, plp);
+        col.addView(rowPriv);
+
+        TextView privNote = Ui.text(this,
+                "实验项：先在 adb 通道已授权（弹窗点过允许）的前提下，点上面的按钮，"
+                        + "App 会借 adb shell 执行 pm grant --user <N> 包名 WRITE_SECURE_SETTINGS，"
+                        + "然后试着自己直接写 /data/misc/adb/adb_keys。\n"
+                        + "这一步用来验证：拿到 WRITE_SECURE_SETTINGS 之后，能否不再需要每次开机点「允许 USB 调试」。"
+                        + "结果会原样显示在状态栏里，重启后是否还要点一次需要你实测。",
+                11, Ui.DIM);
+        privNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        privNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        col.addView(privNote);
         col.addView(Ui.space(this, 16));
 
         // 4. 返回 / 主页键（无障碍授权）
@@ -744,6 +774,35 @@ public final class MainActivity extends Activity {
         boolean ok = LocalAdb.persistedSaved(this);
         usbState.setText(ok ? "已永久授权（重启免弹窗）" : "未永久授权（重启需点一次允许）");
         usbState.setTextColor(ok ? 0xFF4CAF50 : Ui.DIM);
+        if (privState != null) {
+            boolean hasPriv = PrivEsc.has(this);
+            privState.setText(hasPriv ? "WRITE_SECURE_SETTINGS：已获得" : "WRITE_SECURE_SETTINGS：未获得");
+            privState.setTextColor(hasPriv ? 0xFF4CAF50 : Ui.DIM);
+        }
+    }
+
+    /** 实验：走「拆狍子」的提权链，看能不能让 App 自己写 adb_keys、免掉开机后的授权点击。 */
+    private void tryEscalate() {
+        status.setText("正在按作者方法提权…\n（需要一次已授权的 adb 通道；主屏弹「允许 USB 调试吗」时点允许）");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final Context ctx = getApplicationContext();
+                final String out = PrivEsc.escalate(ctx);
+                final boolean hasPriv = PrivEsc.has(ctx);
+                final String direct = hasPriv ? PrivEsc.tryWriteAdbKeysAsApp(ctx) : "（未拿到权限，不测）";
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshUsbState();
+                        status.setText("提权测试（作者方法）结果：\n"
+                                + "权限：" + (hasPriv ? "WRITE_SECURE_SETTINGS 已获得" : "仍未获得")
+                                + "\nApp 直接写 adb_keys：" + direct
+                                + "\n\nshell 原始输出：\n" + out);
+                    }
+                });
+            }
+        }, "priv-escalate").start();
     }
 
     /**

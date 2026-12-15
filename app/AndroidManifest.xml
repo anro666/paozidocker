@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- 连本机 127.0.0.1:5555 的 adbd，走 adb shell 权限改 appops（隐藏副屏侧栏） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 1.38 实验：一次 adb 授权后用 shell 给自己 pm grant，验证能否免去开机后的授权点击 -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
     <queries>
         <intent>
