@@ -1,11 +1,13 @@
 package com.c11.dock;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.ActivityOptions;
 import android.app.AppOpsManager;
 import android.app.Presentation;
 import android.content.Context;
 import android.content.ComponentName;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -414,7 +416,7 @@ public final class MainActivity extends Activity {
         row3.addView(Ui.button(this, "隐藏侧栏", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                setBar(true);
+                hideBarWithPrompt();
             }
         }));
         row3.addView(Ui.button(this, "恢复侧栏", new View.OnClickListener() {
@@ -429,6 +431,7 @@ public final class MainActivity extends Activity {
         blp.leftMargin = Ui.dp(this, 12);
         row3.addView(barState, blp);
         col.addView(row3);
+        col.addView(autoRescueRow());
 
         TextView barNote = Ui.text(this,
                 "点一下就行：App 自己连本机 adb（127.0.0.1:5555）执行 appops，不用 root、不用电脑。"
@@ -538,7 +541,6 @@ public final class MainActivity extends Activity {
 
         col.addView(Ui.text(this, "5. 副屏桌面", 13, Ui.DIM));
         col.addView(passengerRow());
-        col.addView(autoRescueRow());
 
         TextView floatNote = Ui.text(this,
                 "球常驻在副驾屏上，点开就是一块半屏应用面板，不用每次投坞、也不会被目标应用盖住。"
@@ -714,6 +716,37 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /**
+     * 点「隐藏侧栏」：副屏桌面平时是侧栏顺带拉起来的，藏了之后重启车机会黑屏。
+     * 所以先弹窗问一句要不要同时开「启动自检」，用户选了才动。
+     */
+    private void hideBarWithPrompt() {
+        if (Prefs.autoRescue(this)) {
+            setBar(true);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("隐藏侧栏的同时打开「启动自检」？")
+                .setMessage("副屏桌面平时是侧栏顺带拉起来的，隐藏侧栏后重启车机副屏会黑屏。\n\n"
+                        + "启动自检会在悬浮球启动 2.5 秒后看一眼副屏：空着就自动把桌面拉回来"
+                        + "（只拉桌面，不会把侧栏打开）。")
+                .setPositiveButton("打开并隐藏", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        Prefs.setAutoRescue(MainActivity.this, true);
+                        setBar(true);
+                    }
+                })
+                .setNegativeButton("仅隐藏", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        setBar(true);
+                    }
+                })
+                .setNeutralButton("取消", null)
+                .show();
+    }
+
     /** 通过本机 adb 通道改 appops，切掉/恢复副屏那条侧栏。 */
     private void setBar(final boolean hide) {        if (barBusy) {
             toast("上一个操作还没结束");
@@ -752,17 +785,9 @@ public final class MainActivity extends Activity {
                         }
                         String detail = r.output.length() == 0 ? "adbd 无报错" : r.output;
                         if (changed) {
-                            String extra = "";
-                            if (hide && !Prefs.autoRescue(MainActivity.this)) {
-                                // 副屏的桌面平时由侧栏顺带拉起，侧栏藏了开机就没东西拉它，
-                                // 所以隐藏侧栏的同时把「启动自检」打开，免得重启后黑屏。
-                                Prefs.setAutoRescue(MainActivity.this, true);
-                                extra = "\n已同时打开「启动自检」：重启后副屏若空着会自动把桌面拉回来"
-                                        + "（只拉桌面，不会把侧栏打开）。";
-                            }
                             status.setText((hide ? "侧栏已隐藏，副屏整块 1920×720 可用了。"
                                     : "侧栏已恢复显示。")
-                                    + "\n（" + detail + "）" + extra);
+                                    + "\n（" + detail + "）");
                         } else {
                             status.setText("命令发出去了，但状态没变（当前 mode=" + fm + "）。\n"
                                     + detail + "\n"
