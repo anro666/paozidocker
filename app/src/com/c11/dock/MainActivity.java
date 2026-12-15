@@ -1236,6 +1236,7 @@ public final class MainActivity extends Activity {
         blp.leftMargin = Ui.dp(this, 10);
         hideRow.addView(barState, blp);
         col.addView(hideRow);
+        col.addView(autoRescueRow());
 
         col.addView(passengerBtn("恢复侧栏", new View.OnClickListener() {
             @Override
@@ -1261,6 +1262,43 @@ public final class MainActivity extends Activity {
         return row;
     }
 
+    /**
+     * 「隐藏侧栏专用开机自检」开关：开着时悬浮球服务启动 5 秒后先恢复副屏桌面
+     * （同时把侧栏权限放回 allow、补唤醒轻点），再过 3 秒重新隐藏侧栏。默认关。
+     */
+    private View autoRescueRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(this, 5), 0, 0);
+
+        final TextView state = Ui.text(this, "", 11, Ui.DIM);
+        row.addView(Ui.button(this, "隐藏侧栏专用开机自检", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean on = !Prefs.autoRescue(MainActivity.this);
+                Prefs.setAutoRescue(MainActivity.this, on);
+                paintAutoRescueState(state);
+                status.setText(on
+                        ? "已开启「隐藏侧栏专用开机自检」：\n悬浮球启动 5 秒后自动恢复副屏桌面"
+                        + "（同时恢复侧栏权限并补唤醒轻点），再过 3 秒重新隐藏侧栏。"
+                        : "已关闭「隐藏侧栏专用开机自检」。");
+            }
+        }));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = Ui.dp(this, 10);
+        row.addView(state, lp);
+        paintAutoRescueState(state);
+        return row;
+    }
+
+    private void paintAutoRescueState(TextView tv) {
+        boolean on = Prefs.autoRescue(this);
+        tv.setText(on ? "已开启（5 秒后恢复桌面，再过 3 秒隐藏侧栏）" : "已关闭");
+        tv.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
+    }
+
     /** 点「隐藏侧栏」先弹一个大字提醒框：只在 C11 测过；重启可能黑屏；怎么恢复。 */
     private void confirmHideBar() {
         if (barBusy) {
@@ -1281,9 +1319,9 @@ public final class MainActivity extends Activity {
         box.addView(title);
 
         TextView msg = Ui.text(this,
-                "· 仅在 C11 上测试过，其他车型未验证。\n\n"
-                        + "· 重启车机后，副屏有黑屏、无法显示原生桌面的问题。\n\n"
-                        + "· 遇到这种情况，到「悬浮球设置 → 5. 副屏桌面」点「恢复副屏桌面」即可恢复。",
+                "仅在 C11 上测试过，其他车型未验证。\n\n"
+                        + "重启车机后，副屏可能黑屏并无法显示原生桌面，"
+                        + "请打开下方「隐藏侧栏专用开机自检」，或点「恢复副屏桌面」即可恢复。",
                 17, Ui.FG);
         msg.setLineSpacing(Ui.dp(this, 5), 1f);
         msg.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 20));

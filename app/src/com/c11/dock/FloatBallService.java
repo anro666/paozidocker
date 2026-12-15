@@ -119,7 +119,57 @@ public final class FloatBallService extends Service implements DockView.Callback
             return;
         }
         running = true;
+        // 「隐藏侧栏专用开机自检」开着时：悬浮球起来 5 秒后先恢复一次副屏桌面
+        // （同时把侧栏权限放回 allow、补唤醒轻点），再过 3 秒重新把侧栏隐藏。
+        // 5 秒是给开机 USB 调试授权留出时间（之前 2.5 秒会抢在授权前调 adb）。
+        if (Prefs.autoRescue(this)) {
+            main.postDelayed(autoRescueBoot, 5000L);
+        }
     }
+
+    /** 开机自检第 1 步：恢复副屏桌面（NavService.rescue），完成后 3 秒进入第 2 步。 */
+    private final Runnable autoRescueBoot = new Runnable() {
+        @Override
+        public void run() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String err = NavService.rescue(getApplicationContext(), displayId);
+                    if (err != null && !NavService.NOOP.equals(err)) {
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                toast("隐藏侧栏专用开机自检：恢复副屏桌面失败：" + err);
+                            }
+                        });
+                    }
+                    main.postDelayed(hideBarAfterRescue, 3000L);
+                }
+            }, "auto-rescue").start();
+        }
+    };
+
+    /** 开机自检第 2 步：恢复完桌面 3 秒后重新把侧栏隐藏（appops deny）。 */
+    private final Runnable hideBarAfterRescue = new Runnable() {
+        @Override
+        public void run() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final LocalAdb.Result r = LocalAdb.shell(getApplicationContext(),
+                            "appops set " + MainActivity.BAR_PKG + " SYSTEM_ALERT_WINDOW deny");
+                    if (!r.ok) {
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                toast("隐藏侧栏专用开机自检：重新隐藏侧栏失败：" + r.output);
+                            }
+                        });
+                    }
+                }
+            }, "auto-hide-bar").start();
+        }
+    };
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -153,6 +203,8 @@ public final class FloatBallService extends Service implements DockView.Callback
     @Override
     public void onDestroy() {
         running = false;
+        main.removeCallbacks(autoRescueBoot);
+        main.removeCallbacks(hideBarAfterRescue);
         closePanel();
         if (ball != null && wm != null) {
             try {
