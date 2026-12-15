@@ -155,9 +155,10 @@ public final class NavService extends AccessibilityService {
     }
 
     /**
-     * 救屏专用：除了把桌面拉回来，还会补一次唤醒 + 轻点，让那块屏真正绘制出来。
-     * 车上实测过，`am start` 成功但屏还是黑的时候，手动点一下屏就好了 —— 这里就是把那一下自动化。
-     * 只给「拯救副屏桌面」按钮和悬浮球启动自检用，`⌂` 不走这条路。
+     * 救屏专用：先把侧栏权限放回 allow，再把桌面拉回来，最后补一次唤醒 + 轻点，
+     * 让那块屏真正绘制出来。车上实测过，`am start` 成功但屏还是黑的时候，
+     * 手动点一下屏就好了 —— 这里就是把那一下自动化。
+     * 只给「恢复副屏桌面」按钮用（1.35 起「只拉桌面」那个按钮已删），`⌂` 不走这条路。
      */
     static String rescue(Context c, int displayId) {
         // 先把那条侧边栏的权限放回来，再拉桌面、再补输入事件。
@@ -170,14 +171,6 @@ public final class NavService extends AccessibilityService {
             return err;
         }
         return navErr == null ? null : "桌面已拉回，但侧边栏权限没放回来：\n" + navErr;
-    }
-
-    /**
-     * 只把副屏桌面拉回来 + 补一次唤醒/轻点，**不改侧栏 appop**。
-     * 侧栏可能是用户想隐藏的，所以和「拯救并恢复侧栏」分开成两个按钮。
-     */
-    static String rescueDesktop(Context c, int displayId) {
-        return bringBack(c, displayId, true);
     }
 
     /** 副驾屏左侧那条 NavBarWindow 所在的包（就是副屏桌面自己）。 */

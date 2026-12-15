@@ -62,6 +62,10 @@ final class LocalAdb {
     private static final String K_PRIV = "priv";
     private static final String K_PUB = "pub";
     private static final String K_VARIANT = "variant";
+    /** 公钥有没有成功写进系统 adb_keys（写进去了重启后就不用再手动授权）。 */
+    private static final String K_PERSISTED = "persisted";
+    /** 每个进程第一次通道握手成功后自动试写一次 adb_keys，只试一次。 */
+    private static boolean persistChecked = false;
 
     /** 一条通道只留一份，命令串行跑。 */
     private static final Object LOCK = new Object();
@@ -104,6 +108,8 @@ final class LocalAdb {
                     }
                     String text = s.exec(cmd);
                     if (text != null) {
+                        // 通道已经通了，顺手把公钥写进 adb_keys（同一条已授权通道，不会再弹窗）
+                        maybePersist(ctx, s);
                         return new Result(true, text.trim());
                     }
                     // 这条通道废了，下一轮重新握手
@@ -476,6 +482,85 @@ final class LocalAdb {
         }
     }
 
+    /** 公钥文本里空格前面那段 base64（adb_keys 里比对的就是它）。 */
+    private static String keyB64(String key) {
+        if (key == null) {
+            return "";
+        }
+        int sp = key.indexOf(' ');
+        return sp > 0 ? key.substring(0, sp) : key;
+    }
+
+    /** 上次写 adb_keys 的结果（读 SharedPreferences，不会触发 adb 连接和授权弹窗）。 */
+    static boolean persistedSaved(Context ctx) {
+        return ctx.getApplicationContext().getSharedPreferences(SP, Context.MODE_PRIVATE)
+                .getBoolean(K_PERSISTED, false);
+    }
+
+    private static void setPersisted(Context ctx, boolean ok) {
+        ctx.getApplicationContext().getSharedPreferences(SP, Context.MODE_PRIVATE)
+                .edit().putBoolean(K_PERSISTED, ok).apply();
+    }
+
+    /**
+     * 通道刚通时自动试一次：公钥不在 adb_keys 里就直接追加，再 cat 回读确认。
+     * 只在已经授权的同一条通道上跑，不会多弹授权窗；每个进程最多试一次。
+     */
+    private static void maybePersist(Context ctx, Session s) {
+        if (persistChecked) {
+            return;
+        }
+        persistChecked = true;
+        try {
+            String key = myKeyText(ctx);
+            String b64 = keyB64(key);
+            if (b64.length() == 0) {
+                return;
+            }
+            String cur = s.exec("cat /data/misc/adb/adb_keys");
+            if (cur != null && cur.contains(b64)) {
+                setPersisted(ctx, true);
+                return;
+            }
+            s.exec("printf '\\n%s\\n' '" + key + "' >> /data/misc/adb/adb_keys 2>&1");
+            String back = s.exec("cat /data/misc/adb/adb_keys");
+            setPersisted(ctx, back != null && back.contains(b64));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 「永久授权 USB 调试」按钮：主动把公钥写进 /data/misc/adb/adb_keys 并回读验证。
+     * 写进去以后 adbd 每次开机直接认这把钥匙，不用再手动点「允许 USB 调试」；
+     * ROM 把文件设成 shell 只读时返回 false（普通 App 无法提权，只能每次重启点一次）。
+     */
+    static boolean persistNow(Context ctx) {
+        synchronized (LOCK) {
+            persistChecked = true;
+            String key = myKeyText(ctx);
+            String b64 = keyB64(key);
+            if (b64.length() == 0) {
+                setPersisted(ctx, false);
+                return false;
+            }
+            Result r = shell(ctx, "cat /data/misc/adb/adb_keys");
+            if (r.ok && r.output.contains(b64)) {
+                setPersisted(ctx, true);
+                return true;
+            }
+            if (!r.ok) {
+                // adb 通道本身没通（弹窗还没点允许 / 无线调试没开）
+                setPersisted(ctx, false);
+                return false;
+            }
+            shell(ctx, "printf '\\n%s\\n' '" + key + "' >> /data/misc/adb/adb_keys 2>&1");
+            Result back = shell(ctx, "cat /data/misc/adb/adb_keys");
+            boolean ok = back.ok && back.output.contains(b64);
+            setPersisted(ctx, ok);
+            return ok;
+        }
+    }
+
     /**
      * 我们的公钥到底有没有被写进 /data/misc/adb/adb_keys。
      * 没写进去说明「始终允许」在这台车上不管用 —— 只能用复用的长连接把弹窗压到最少。
@@ -485,10 +570,12 @@ final class LocalAdb {
         if (!r.ok || r.output.length() == 0) {
             return false;
         }
-        String text = myKeyText(ctx);
-        int sp = text.indexOf(' ');
-        String b64 = sp > 0 ? text.substring(0, sp) : text;
-        return b64.length() > 0 && r.output.contains(b64);
+        String b64 = keyB64(myKeyText(ctx));
+        boolean ok = b64.length() > 0 && r.output.contains(b64);
+        if (ok) {
+            setPersisted(ctx, true);
+        }
+        return ok;
     }
 
     /**
@@ -500,12 +587,7 @@ final class LocalAdb {
         if (keyPersisted(ctx)) {
             return true;
         }
-        String key = myKeyText(ctx);
-        if (key.length() == 0) {
-            return false;
-        }
-        shell(ctx, "printf '\\n%s\\n' '" + key + "' >> /data/misc/adb/adb_keys");
-        return keyPersisted(ctx);
+        return persistNow(ctx);
     }
 
     private static byte[] leBytes(BigInteger v, int len) {

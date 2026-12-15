@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private TextView floatState;
     private TextView navState;
     private TextView iconState;
+    private TextView usbState;
     /** 选图 → 圆形取景两步的请求码。 */
     private static final int REQ_PICK_ICON = 4101;
     private static final int REQ_CROP_ICON = 4102;
@@ -96,6 +97,7 @@ public final class MainActivity extends Activity {
         refreshBarState();
         refreshFloatState();
         refreshNavState();
+        refreshUsbState();
         if (sRelaunchDock) {
             sRelaunchDock = false;
             status.setText("正在重新投放…");
@@ -404,45 +406,38 @@ public final class MainActivity extends Activity {
             }
         }));
         col.addView(row2);
-        col.addView(Ui.space(this, 16));
 
-        col.addView(Ui.text(this, "7. 副屏右侧侧栏", 13, Ui.DIM));
-        LinearLayout row3 = new LinearLayout(this);
-        row3.setOrientation(LinearLayout.HORIZONTAL);
-        row3.setGravity(Gravity.CENTER_VERTICAL);
-        row3.setPadding(0, Ui.dp(this, 6), 0, 0);
-        row3.addView(Ui.button(this, "隐藏侧栏", new View.OnClickListener() {
+        // USB 调试永久授权：把本应用的 adb 公钥写进系统 adb_keys，重启后就不用再手动点「允许」
+        LinearLayout rowUsb = new LinearLayout(this);
+        rowUsb.setOrientation(LinearLayout.HORIZONTAL);
+        rowUsb.setGravity(Gravity.CENTER_VERTICAL);
+        rowUsb.setPadding(0, Ui.dp(this, 4), 0, 0);
+        rowUsb.addView(Ui.button(this, "永久授权 USB 调试", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                setBar(true);
+                persistUsbKey();
             }
         }));
-        row3.addView(Ui.button(this, "恢复侧栏", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                setBar(false);
-            }
-        }));
-        barState = Ui.text(this, "", 12, Ui.DIM);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+        usbState = Ui.text(this, "", 12, Ui.DIM);
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.leftMargin = Ui.dp(this, 12);
-        row3.addView(barState, blp);
-        col.addView(row3);
+        ulp.leftMargin = Ui.dp(this, 12);
+        rowUsb.addView(usbState, ulp);
+        col.addView(rowUsb);
 
-        TextView barNote = Ui.text(this,
-                "点一下就行：App 自己连本机 adb（127.0.0.1:5555）执行 appops，不用 root、不用电脑。"
-                        + "第一次车机会弹「允许 USB 调试吗」——勾上「始终允许」点确定，以后就不再问。"
-                        + "appops 是系统级持久设置，重启也有效。\n"
-                        + "⚠ 这一项只在 24 款 C11（8295）上实测过，其他车型（C16 / D19）没有验证过侧栏隐藏，"
-                        + "副屏没有那条栏也不用管它。",
+        TextView usbNote = Ui.text(this,
+                "Android 规定 adb 必须先由机主授权一次。点上面的按钮（弹窗时点「允许」）后，"
+                        + "App 会把自己的公钥写进系统 /data/misc/adb/adb_keys，以后重启车机就不会再弹窗。"
+                        + "首次用 adb 通道时也会自动试写一次。\n"
+                        + "若状态一直显示「未永久授权」，说明这台 ROM 把 adb_keys 设成了普通 App 只读，"
+                        + "只能重启后在弹窗点一次「允许」；App 会把 adb 连接复用起来，一次授权管到下车。",
                 11, Ui.DIM);
-        barNote.setLineSpacing(Ui.dp(this, 3), 1f);
-        barNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        col.addView(barNote);
+        usbNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        usbNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        col.addView(usbNote);
         col.addView(Ui.space(this, 16));
 
-        col.addView(Ui.text(this, "8. 返回 / 主页键", 13, Ui.DIM));
+        col.addView(Ui.text(this, "7. 返回 / 主页键", 13, Ui.DIM));
         LinearLayout row5 = new LinearLayout(this);
         row5.setOrientation(LinearLayout.HORIZONTAL);
         row5.setGravity(Gravity.CENTER_VERTICAL);
@@ -484,8 +479,7 @@ public final class MainActivity extends Activity {
                         + "全程 AOSP 公开 API，不需要 root / 系统签名。\n"
                         + "· 关掉坞，副屏会回到底下原来那个界面。\n"
                         + "· 副屏右侧那条侧栏属于 " + BAR_PKG + "（普通 APPLICATION_OVERLAY 窗口），"
-                        + "用上面第 7 节的 appops 关掉。"
-                        + "万一哪天又冒出来，点一次「隐藏侧栏」即可。\n"
+                        + "在「悬浮球设置 → 5. 副屏桌面」里用「隐藏侧栏 / 恢复侧栏」通过本机 adb 的 appops 开关。\n"
                         + "· adb 通道只用在本机回环，不开端口、不连外网；密钥存在应用私有目录里。",
                 11, Ui.DIM);
         note.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -545,7 +539,6 @@ public final class MainActivity extends Activity {
                         + "拖到哪儿就记在哪儿；上面改大小和透明度，点完立刻生效、位置不丢。\n"
                         + "面板顶部的「全屏」会把面板铺满整块副屏，同一个键随即变成「缩小」，点一下回到默认半屏；"
                         + "全屏前后都是同一块毛玻璃窗口，模糊不会掉。\n"
-                        + "「打开方式」决定每次点开悬浮球时先出现小窗还是全屏，默认小窗；面板里那个图标随时能切。\n"
                         + "「打开方式」决定每次点开悬浮球时先出现小窗还是全屏，默认小窗；面板里那个图标随时能切。\n"
                         + "「毛玻璃 / 纯色」决定要不要模糊身后的应用；玻璃颜色里的「黑 / 白」只是给这块玻璃染色，"
                         + "选的还是毛玻璃，模糊照旧，不会变成一块实心色板；「自动」则跟着系统深浅色走。\n"
@@ -697,6 +690,45 @@ public final class MainActivity extends Activity {
         navState.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
     }
 
+    private void refreshUsbState() {
+        if (usbState == null) {
+            return;
+        }
+        boolean ok = LocalAdb.persistedSaved(this);
+        usbState.setText(ok ? "已永久授权（重启免弹窗）" : "未永久授权（重启需点一次允许）");
+        usbState.setTextColor(ok ? 0xFF4CAF50 : Ui.DIM);
+    }
+
+    /**
+     * 「永久授权 USB 调试」：走已经授权的本机 adb 通道，把本应用的公钥写进系统 adb_keys，
+     * 以后重启车机 adbd 直接认这把钥匙，不用再手动点「允许 USB 调试吗」。
+     */
+    private void persistUsbKey() {
+        status.setText("正在把公钥写入系统 adb_keys…\n（如果主屏弹出「允许 USB 调试吗」，先点允许）");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean ok = LocalAdb.persistNow(getApplicationContext());
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshUsbState();
+                        if (ok) {
+                            status.setText("已永久授权：公钥已写进 /data/misc/adb/adb_keys，"
+                                    + "重启车机后不用再手动点「允许 USB 调试」。");
+                        } else {
+                            status.setText("没写进去：这台 ROM 的 /data/misc/adb/adb_keys 对普通 App 只读"
+                                    + "（或者 adb 通道没连上 / 弹窗没点允许）。\n"
+                                    + "这种情况下只能重启后在弹窗点一次「允许」；"
+                                    + "App 会复用同一条 adb 连接，一次授权管到下车。\n"
+                                    + "想确认可以让电脑 adb 执行：ls -l /data/misc/adb/adb_keys");
+                        }
+                    }
+                });
+            }
+        }, "usb-persist").start();
+    }
+
     private void openNavSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -717,7 +749,8 @@ public final class MainActivity extends Activity {
     }
 
     /** 通过本机 adb 通道改 appops，切掉/恢复副屏那条侧栏。 */
-    private void setBar(final boolean hide) {        if (barBusy) {
+    private void setBar(final boolean hide) {
+        if (barBusy) {
             toast("上一个操作还没结束");
             return;
         }
@@ -749,10 +782,10 @@ public final class MainActivity extends Activity {
                         barBusy = false;
                         refreshBarState();
                         if (!r.ok) {
-                            status.setText("失败：" + r.output);
+                            status.setText("失败：" + brief(r.output, "adb 没返回内容"));
                             return;
                         }
-                        String detail = r.output.length() == 0 ? "adbd 无报错" : r.output;
+                        String detail = brief(r.output, "adbd 无报错");
                         if (changed) {
                             status.setText((hide ? "侧栏已隐藏，副屏整块 1920×720 可用了。"
                                     : "侧栏已恢复显示。")
@@ -1171,36 +1204,55 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * 「拯救副屏桌面」：副屏被投黑、`⌂` 也拉不回来时的最后一根稻草。
-     * 走的就是 adb `am start --display`，和 `⌂` 同一条路径，只是给了个随时能点的入口。
+     * 「副屏桌面」一节：副屏被投黑、`⌂` 也拉不回来时的最后一根稻草。
+     * 「恢复副屏桌面」走 adb `am start --display` 把 copilotshowapp 拉回来并补唤醒/轻点；
+     * 「隐藏侧栏 / 恢复侧栏」拆成两个独立按钮，各自只发一条 appops 命令，不再按状态猜。
      */
     private View passengerRow() {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(0, Ui.dp(this, 8), 0, 0);
 
-        col.addView(passengerBtn("拯救副屏桌面", false, "只把桌面拉回来，不动侧栏权限"));
-        col.addView(passengerBtn("拯救副屏桌面并恢复侧栏", true, "拉桌面，同时把侧栏的 appops 放回 allow"));
-        col.addView(passengerBtn("打开 / 关闭侧栏", null, "按当前状态切换：隐藏着就打开，显示着就隐藏"));
+        col.addView(passengerBtn("恢复副屏桌面", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                rescuePassenger();
+            }
+        }, "把副屏桌面（" + NavService.PASSENGER_PKG + "）拉回来，同时把侧栏权限恢复为 allow"));
+
+        LinearLayout hideRow = new LinearLayout(this);
+        hideRow.setOrientation(LinearLayout.HORIZONTAL);
+        hideRow.setGravity(Gravity.CENTER_VERTICAL);
+        hideRow.setPadding(0, Ui.dp(this, 5), 0, 0);
+        hideRow.addView(Ui.button(this, "隐藏侧栏", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                confirmHideBar();
+            }
+        }));
+        barState = Ui.text(this, "", 11, Ui.DIM);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.leftMargin = Ui.dp(this, 10);
+        hideRow.addView(barState, blp);
+        col.addView(hideRow);
+
+        col.addView(passengerBtn("恢复侧栏", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setBar(false);
+            }
+        }, "把 " + NavService.PASSENGER_PKG + " 的 SYSTEM_ALERT_WINDOW 改回 allow，侧栏重新出现"));
         return col;
     }
 
     /** 副屏桌面那一节的一行：按钮 + 右侧说明文字。 */
-    private View passengerBtn(String label, final Boolean withSidebar, String desc) {
+    private View passengerBtn(String label, View.OnClickListener click, String desc) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, Ui.dp(this, 5), 0, 0);
-        row.addView(Ui.button(this, label, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (withSidebar == null) {
-                    toggleBar();
-                } else {
-                    rescuePassenger(withSidebar);
-                }
-            }
-        }));
+        row.addView(Ui.button(this, label, click));
         TextView st = Ui.text(this, desc, 11, Ui.DIM);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1209,11 +1261,113 @@ public final class MainActivity extends Activity {
         return row;
     }
 
-    /** 「打开 / 关闭侧栏」：看 appops 现状决定是恢复还是隐藏。 */
-    private void toggleBar() {
-        int mode = barMode();
-        boolean hidden = (mode == AppOpsManager.MODE_IGNORED || mode == AppOpsManager.MODE_ERRORED);
-        setBar(!hidden);
+    /** 点「隐藏侧栏」先弹一个大字提醒框：只在 C11 测过；重启可能黑屏；怎么恢复。 */
+    private void confirmHideBar() {
+        if (barBusy) {
+            toast("上一个操作还没结束");
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 26), Ui.dp(this, 24), Ui.dp(this, 26), Ui.dp(this, 22));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(Ui.dp(this, 18));
+        bg.setColor(0xFF161C24);
+        bg.setStroke(Ui.dp(this, 1), 0xFF2B3644);
+        box.setBackground(bg);
+
+        TextView title = Ui.text(this, "隐藏侧栏前请先看这里", 21, Ui.FG);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        box.addView(title);
+
+        TextView msg = Ui.text(this,
+                "· 仅在 C11 上测试过，其他车型未验证。\n\n"
+                        + "· 重启车机后，副屏有黑屏、无法显示原生桌面的问题。\n\n"
+                        + "· 遇到这种情况，到「悬浮球设置 → 5. 副屏桌面」点「恢复副屏桌面」即可恢复。",
+                17, Ui.FG);
+        msg.setLineSpacing(Ui.dp(this, 5), 1f);
+        msg.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 20));
+        box.addView(msg);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.END);
+
+        TextView cancel = Ui.text(this, "取消", 16, Ui.FG);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12));
+        GradientDrawable cg = new GradientDrawable();
+        cg.setCornerRadius(Ui.dp(this, 12));
+        cg.setColor(0xFF1B222C);
+        cancel.setBackground(cg);
+        cancel.setClickable(true);
+        cancel.setFocusable(true);
+        btns.addView(cancel);
+
+        TextView ok = Ui.text(this, "仍要隐藏", 16, Ui.ON_ACCENT);
+        ok.setGravity(Gravity.CENTER);
+        ok.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        ok.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12));
+        GradientDrawable og = new GradientDrawable();
+        og.setCornerRadius(Ui.dp(this, 12));
+        og.setColor(Ui.ACCENT);
+        ok.setBackground(og);
+        ok.setClickable(true);
+        ok.setFocusable(true);
+        LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        okLp.leftMargin = Ui.dp(this, 12);
+        btns.addView(ok, okLp);
+        box.addView(btns);
+
+        final android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+                .setView(box)
+                .create();
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+                setBar(true);
+            }
+        });
+        dlg.show();
+        android.view.Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            // 提醒框占主屏宽度的 86%，字也比设置页的说明文字大一号
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.86f);
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /** 把 adb 输出截短：只留前 4 行 / 200 字，避免状态栏刷出一大串返回代码。 */
+    private static String brief(String out, String fallback) {
+        if (out == null) {
+            return fallback;
+        }
+        String t = out.trim();
+        if (t.length() == 0) {
+            return fallback;
+        }
+        String[] lines = t.split("\n");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.length && i < 4; i++) {
+            if (i > 0) {
+                sb.append('\n');
+            }
+            sb.append(lines[i]);
+        }
+        if (lines.length > 4 || sb.length() > 200) {
+            return (sb.length() > 200 ? sb.substring(0, 200) : sb.toString())
+                    + "\n…（输出较长，已省略）";
+        }
+        return sb.toString();
     }
 
     /** 那个屏现在该按哪块算：设置里选过就用选的，没选就取第一块非主屏。 */
@@ -1236,16 +1390,13 @@ public final class MainActivity extends Activity {
         return Display.DEFAULT_DISPLAY;
     }
 
-    private void rescuePassenger(final boolean withSidebar) {
+    private void rescuePassenger() {
         final int d = rescueDisplay();
-        status.setText((withSidebar ? "正在拉回副屏桌面并恢复侧栏（display " + d + "）…"
-                : "正在拉回副屏桌面（display " + d + "）…"));
+        status.setText("正在恢复副屏桌面并恢复侧栏（display " + d + "）…");
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final String err = withSidebar
-                        ? NavService.rescue(MainActivity.this, d)
-                        : NavService.rescueDesktop(MainActivity.this, d);
+                final String err = NavService.rescue(MainActivity.this, d);
                 main.post(new Runnable() {
                     @Override
                     public void run() {
