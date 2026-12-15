@@ -67,6 +67,38 @@ final class LocalAdb {
     /** 每个进程第一次通道握手成功后自动试写一次 adb_keys，只试一次。 */
     private static boolean persistChecked = false;
 
+    /**
+     * 1.39/1.40 测试用固定密钥：由本机新生成的 RSA-2048（不是从 TriSplit 解出来的那把）。
+     * 注意 FIXED_PRIV_B64 必须是 PKCS#8 DER（openssl pkcs8 -topk8 -nocrypt）的 base64，
+     * 不能是 PKCS#1（openssl genpkey 直接出的 DER 有时是 PKCS#1，Android KeyFactory 解析
+     * 会失败/异常，导致握手签名验不过，adbd 每次都弹授权框）。
+     * 公钥已在车机 /data/misc/adb/adb_keys（c11dock@c11，alwaysAllow）；签名验过后重启免弹窗。
+     */
+    private static final String FIXED_PRIV_B64 =
+            "MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCjFnqYGb0KU80ImXJetQL6vXFyjPAPt57raNVR+cwlHvOCWtCr"
+            + "IFy6wcaa9F/beWRI1tLqqS6SwZK/SAv11e576eSOXNsXdvZUMKHj+HIAiMqpjRMqdNiykljQ15W43sqvo35LhTzMfPSNXGTlwqn8"
+            + "twRavXqUQlFu7s4af+fiDrsnLTphKp15a+dmI7dRSn+YBAZd00Iea+/ph8Wp9h3Tznf4DbJYq8zSegSVnYuCWNh8ntaj9hQ69i0g"
+            + "cQeu9R80LE+BdOh9DQj4KzMMlxsS7rSkVA1pkN5snVBqQ5K9wvEWzUescrUfV/PRkFZm11yj+eQV3EUmQRzqSwPPc0jtAgMBAAEC"
+            + "ggEAD7r/OysflHhUMMdzarzx5+zpUH+70TN7kcBMWlPwtwayI5L0r2gRM0OCj3d3xLJQrasbr/exxTg3mj/URRnyUiOgYINTVjZd"
+            + "+LpLuzK/dQ68rlFfSMgsqKWJPI4Dl0/VMM8uKas7aIvuHxgLQWAfFLMzqWu/GYxmBDNNHO0H/3VKg/PMSqvVhrLEqmEI1Rdkpnum"
+            + "6jn8G0udse/Z/AMtLEu36LpsBTtvjWreF8Wg74DT25FT3ByDW5hjTz1FlQ+wwveW+r7aN88VgwXliMw6U/mdFqoZN82DvZNC41+Q"
+            + "wPhjeQyENMLF4AnPrWHlBs7duFJ+KMHY4VgA8qTJ9uxFrwKBgQDfZyx6GNaAMeTPXmD4tNsYY+0tmfG6jfhMIUlYoOPoqGxz5d/i"
+            + "pdWYvxe7vSE23z9b/hjfd7tat7eRVqJgfyoDBMlu2R0/AjuA4WLRR4GY96/roqQoWjIVTBaduzeuFRMcRuNKEvL8UIHXclUphlkF"
+            + "kz1X0B3WjT83tsy+KXtaBwKBgQC64lYq7mO7AnufS7djcvO4drNEK7fFTeRwcd4qVSgDLQHXT4xhWftaVP97LdODr7dXSv+QTmgg"
+            + "0p5pEUhs9hz63GuChcnKeZyPMz2HNNkOSkYd5j37kqSovcBgcGTVdFyZGr0ScurVZzPZ1YPJsGoib0U92JXW4FhkKyYwRuwYawKB"
+            + "gCbWJ8w9/yQgCFfoX1E9F42A6Z1w0q4Muip56udGaPhsNxZa0vXywFQifDy930VLwBb88FQA24gkwfu5JNdDpAkMTvw/MC9g8vkv"
+            + "tV8OYEA4ZtO+3WzKaUR8ir326vIPZdgXlrGs46LrV/cdQCLM4TLv6s0WN+mxelj0JVm1mmUHAoGACXYoEqhbGD6574iv0jMhr7ci"
+            + "wFLOTQjyhdbd/pqtGewPac03OD6MATjIbn4VdVdSGvNLGQ0/LFo9duhPGGUldnXuY39Ohhe+G2nmtY+xZY3RGvZrMO9tsrVYpglK"
+            + "sZvgjEfURrjWttMwxtiOgYmS9gdYJBdxDp3xG7Erj8onbd0CgYB8tIVfPyuI1OrqiwMGblSW+MX10e1x2FgN86I69K2/eSiZ4IxQ"
+            + "nxdZs/fF3cupcUxE5G/zt/EBEngUVudVA7Nq/GE0GwOpzNuJx1cyOZcPuDi5YEVhpyrmEWwGLM7ta+/HliWHF37RX/+cmn4OWJUe"
+            + "UPf+e5xyg68gaisR8qoH1g==";
+
+    private static final String FIXED_PUB_B64 =
+            "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoxZ6mBm9ClPNCJlyXrUC+r1xcozwD7ee62jVUfnMJR7zglrQqyBcusHG"
+            + "mvRf23lkSNbS6qkuksGSv0gL9dXue+nkjlzbF3b2VDCh4/hyAIjKqY0TKnTYspJY0NeVuN7Kr6N+S4U8zHz0jVxk5cKp/LcEWr16"
+            + "lEJRbu7OGn/n4g67Jy06YSqdeWvnZiO3UUp/mAQGXdNCHmvv6YfFqfYd0853+A2yWKvM0noElZ2LgljYfJ7Wo/YUOvYtIHEHrvUf"
+            + "NCxPgXTofQ0I+CszDJcbEu60pFQNaZDebJ1QakOSvcLxFs1HrHK1H1fz0ZBWZtdco/nkFdxFJkEc6ksDz3NI7QIDAQAB";
+
     /** 一条通道只留一份，命令串行跑。 */
     private static final Object LOCK = new Object();
     private static Session session;
@@ -110,8 +142,6 @@ final class LocalAdb {
                     if (text != null) {
                         // 通道已经通了，顺手把公钥写进 adb_keys（同一条已授权通道，不会再弹窗）
                         maybePersist(ctx, s);
-                        // 照「拆狍子」的做法试一次自我提权（WRITE_SECURE_SETTINGS），不额外弹窗
-                        PrivEsc.autoTry(ctx);
                         return new Result(true, text.trim());
                     }
                     // 这条通道废了，下一轮重新握手
@@ -363,6 +393,19 @@ final class LocalAdb {
     // ---------------- 密钥 ----------------
 
     private static KeyPair keyPair(Context ctx) throws Exception {
+        // 优先用内置固定密钥（1.39 新生成的独立密钥，公钥尚未写入车机 adb_keys）：
+        // 首次连接会触发一次「允许 USB 调试吗」，勾「一律允许」后 adbd 会把它写进 adb_keys，
+        // 之后重启 / 重装 / 清数据都免弹窗。用来实测新车上装 App 的首次授权 + 永久化流程。
+        try {
+            KeyFactory kf = KeyFactory.getInstance("RSA");
+            RSAPrivateKey priv = (RSAPrivateKey) kf.generatePrivate(
+                    new PKCS8EncodedKeySpec(Base64.decode(FIXED_PRIV_B64, Base64.NO_WRAP)));
+            RSAPublicKey pub = (RSAPublicKey) kf.generatePublic(
+                    new X509EncodedKeySpec(Base64.decode(FIXED_PUB_B64, Base64.NO_WRAP)));
+            return new KeyPair(pub, priv);
+        } catch (Throwable ignored) {
+            // 理论上不会发生；失败再退回原来的随机密钥逻辑
+        }
         SharedPreferences sp = ctx.getApplicationContext()
                 .getSharedPreferences(SP, Context.MODE_PRIVATE);
         String privB64 = sp.getString(K_PRIV, null);
@@ -404,28 +447,44 @@ final class LocalAdb {
                 .edit().remove(K_VARIANT).apply();
     }
 
-    /** 0:SHA256 1:SHA1 2:SHA256+反转 3:SHA1+反转；返回 -1 表示改用公钥。 */
+    /** 0:SHA256 1:SHA1 2:SHA256+反转 3:SHA1+反转 4:DigestInfo(原始token, NONEwithRSA)；返回 -1 表示改用公钥。 */
+    private static final int[] VARIANT_ORDER = {4, 1, 0, 2, 3};
+
     private static int variantFor(int known, int tries) {
-        if (known >= 0 && known <= 3) {
+        if (known >= 0 && known <= 4) {
             if (tries == 0) {
                 return known;
             }
             int idx = 0;
-            for (int i = 0; i < 4; i++) {
-                if (i == known) {
+            for (int i = 0; i < VARIANT_ORDER.length; i++) {
+                int v = VARIANT_ORDER[i];
+                if (v == known) {
                     continue;
                 }
                 if (idx == tries - 1) {
-                    return i;
+                    return v;
                 }
                 idx++;
             }
             return -1;
         }
-        return tries < 4 ? tries : -1;
+        return tries < VARIANT_ORDER.length ? VARIANT_ORDER[tries] : -1;
     }
 
     private static byte[] sign(KeyPair kp, byte[] token, int variant) throws Exception {
+        if (variant == 4) {
+            // 这台车（零跑 ROM）的 adbd 校验方式：不重新哈希，直接把收到的 20 字节 token 当作摘要，
+            // 放进 SHA-1 DigestInfo 后做 RSA PKCS#1 v1.5 签名（PKCS 上那个 adb.exe 就是这么签的）。
+            // DigestInfo: SEQ(0x21) { SEQ(0x09){ OID sha1(1.3.14.3.2.26) + NULL }, OCTETSTRING(0x14) token }
+            byte[] prefix = {0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14};
+            byte[] di = new byte[prefix.length + token.length];
+            System.arraycopy(prefix, 0, di, 0, prefix.length);
+            System.arraycopy(token, 0, di, prefix.length, token.length);
+            Signature s = Signature.getInstance("NONEwithRSA");
+            s.initSign(kp.getPrivate());
+            s.update(di);
+            return s.sign();
+        }
         boolean sha1 = (variant == 1 || variant == 3);
         Signature s = Signature.getInstance(sha1 ? "SHA1withRSA" : "SHA256withRSA");
         s.initSign(kp.getPrivate());

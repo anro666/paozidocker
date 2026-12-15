@@ -29,6 +29,7 @@ public final class Prefs {
         sp(c).edit().putInt("display", id).apply();
     }
 
+    /** 旧的「开机自动投放旧版应用坞」开关已废弃，只保留读取兼容老配置；不再使用。 */
     public static boolean autoStart(Context c) {
         return sp(c).getBoolean("boot", false);
     }
@@ -134,7 +135,7 @@ public final class Prefs {
         sp(c).edit().putBoolean("panel_open_full", full).apply();
     }
 
-    /** 「隐藏侧栏专用开机自检」：悬浮球启动 5 秒后恢复副屏桌面，再 3 秒后重新隐藏侧栏。默认关。 */
+    /** 「隐藏侧栏专用开机自检」：悬浮球启动 1 秒后恢复副屏桌面，再过 0.5 秒重新隐藏侧栏。默认关。 */
     public static boolean autoRescue(Context c) {
         return sp(c).getBoolean("auto_rescue", false);
     }

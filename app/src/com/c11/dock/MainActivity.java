@@ -45,13 +45,10 @@ public final class MainActivity extends Activity {
 
     private LinearLayout listBox;
     private TextView status;
-    private TextView overlayState;
+    private TextView permState;
     private TextView barState;
     private TextView floatState;
-    private TextView navState;
     private TextView iconState;
-    private TextView usbState;
-    private TextView privState;
     /** 选图 → 圆形取景两步的请求码。 */
     private static final int REQ_PICK_ICON = 4101;
     private static final int REQ_CROP_ICON = 4102;
@@ -96,11 +93,9 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshDisplays();
-        refreshOverlayState();
+        refreshPermState();
         refreshBarState();
         refreshFloatState();
-        refreshNavState();
-        refreshUsbState();
         if (sRelaunchDock) {
             sRelaunchDock = false;
             status.setText("正在重新投放…");
@@ -374,156 +369,52 @@ public final class MainActivity extends Activity {
         col.addView(row4);
         col.addView(Ui.space(this, 16));
 
-        // 2. 开机自动投放（含「显示在其他应用上层」悬浮窗授权）
-        col.addView(Ui.text(this, "2. 开机自动投放", 13, Ui.DIM));
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.setGravity(Gravity.CENTER_VERTICAL);
-        row2.setPadding(0, Ui.dp(this, 4), 0, 0);
-        row2.addView(Ui.button(this, "开启 / 关闭", new View.OnClickListener() {
+        // 2. 获取USB调试权限：原来的「2 悬浮窗授权 / 3 USB 调试永久授权 / 4 返回·主页键」
+        //    合并成这一个按钮 —— 一次把悬浮球需要的三项权限（USB / 悬浮窗 / 无障碍）都办好。
+        col.addView(Ui.text(this, "2. 获取USB调试权限", 13, Ui.DIM));
+        LinearLayout rowPerm = new LinearLayout(this);
+        rowPerm.setOrientation(LinearLayout.HORIZONTAL);
+        rowPerm.setGravity(Gravity.CENTER_VERTICAL);
+        rowPerm.setPadding(0, Ui.dp(this, 4), 0, 0);
+        rowPerm.addView(Ui.button(this, "获取USB调试权限", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                boolean v2 = !Prefs.autoStart(MainActivity.this);
-                Prefs.setAutoStart(MainActivity.this, v2);
-                if (v2 && selected >= 0) {
-                    Prefs.setTargetDisplay(MainActivity.this, selected);
-                }
-                refreshDisplays();
-                status.setText(v2
-                        ? "开机自动投放：已开启（目标 display "
-                        + Prefs.targetDisplay(MainActivity.this) + "）\n"
-                        + "需要「显示在其他应用上层」权限，否则系统会拦掉开机拉起。"
-                        : "开机自动投放：已关闭");
+                acquireUsbPermission();
             }
         }));
-        overlayState = Ui.text(this, "", 12, Ui.DIM);
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+        permState = Ui.text(this, "", 12, Ui.DIM);
+        LinearLayout.LayoutParams pmlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        olp.leftMargin = Ui.dp(this, 12);
-        row2.addView(overlayState, olp);
-        row2.addView(Ui.button(this, "adb 授权", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                adbAllowOverlay();
-            }
-        }));
-        row2.addView(Ui.button(this, "系统页", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openOverlaySettings();
-            }
-        }));
-        col.addView(row2);
+        pmlp.leftMargin = Ui.dp(this, 12);
+        rowPerm.addView(permState, pmlp);
+        col.addView(rowPerm);
+
+        TextView permNote = Ui.text(this,
+                "获取悬浮球所需的权限（点一次按钮依次办好）：\n"
+                        + "· USB 调试：把本应用公钥写进系统 /data/misc/adb/adb_keys，重启车机不用再手动点允许"
+                        + "（首次会弹「允许 USB 调试吗」，点允许即可）；\n"
+                        + "· 悬浮窗：用本机 adb 把「显示在其他应用上层」打开，悬浮球才挂得到副屏；\n"
+                        + "· 无障碍：开启「副屏坞 · 返回/主页」，悬浮球面板里的「←」「⌂」才能用。\n"
+                        + "三项都绿了就能正常用悬浮球；哪项没成功下面状态栏会写明原因。",
+                11, Ui.DIM);
+        permNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        permNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        col.addView(permNote);
         col.addView(Ui.space(this, 16));
 
-        // 3. USB 调试永久授权：把本应用的 adb 公钥写进系统 adb_keys，重启后就不用再手动点「允许」
-        col.addView(Ui.text(this, "3. USB 调试永久授权", 13, Ui.DIM));
-        LinearLayout rowUsb = new LinearLayout(this);
-        rowUsb.setOrientation(LinearLayout.HORIZONTAL);
-        rowUsb.setGravity(Gravity.CENTER_VERTICAL);
-        rowUsb.setPadding(0, Ui.dp(this, 4), 0, 0);
-        rowUsb.addView(Ui.button(this, "永久授权 USB 调试", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                persistUsbKey();
-            }
-        }));
-        usbState = Ui.text(this, "", 12, Ui.DIM);
-        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ulp.leftMargin = Ui.dp(this, 12);
-        rowUsb.addView(usbState, ulp);
-        col.addView(rowUsb);
+        // 3. 返回 / 主页键（无障碍授权）的说明已并入上面「获取USB调试权限」
 
-        TextView usbNote = Ui.text(this,
-                "Android 规定 adb 必须先由机主授权一次。点上面的按钮（弹窗时点「允许」）后，"
-                        + "App 会把自己的公钥写进系统 /data/misc/adb/adb_keys，以后重启车机就不会再弹窗。"
-                        + "首次用 adb 通道时也会自动试写一次。\n"
-                        + "若状态一直显示「未永久授权」，说明这台 ROM 把 adb_keys 设成了普通 App 只读，"
-                        + "只能重启后在弹窗点一次「允许」；App 会把 adb 连接复用起来，一次授权管到下车。",
-                11, Ui.DIM);
-        usbNote.setLineSpacing(Ui.dp(this, 3), 1f);
-        usbNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        col.addView(usbNote);
-
-        // 1.38 实验：照「拆狍子」的 SAFEGUARD 链提权，看能不能省掉重启后的那一次 adb 授权
-        LinearLayout rowPriv = new LinearLayout(this);
-        rowPriv.setOrientation(LinearLayout.HORIZONTAL);
-        rowPriv.setGravity(Gravity.CENTER_VERTICAL);
-        rowPriv.setPadding(0, Ui.dp(this, 8), 0, 0);
-        rowPriv.addView(Ui.button(this, "提权测试（作者方法）", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                tryEscalate();
-            }
-        }));
-        privState = Ui.text(this, "", 12, Ui.DIM);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.leftMargin = Ui.dp(this, 12);
-        rowPriv.addView(privState, plp);
-        col.addView(rowPriv);
-
-        TextView privNote = Ui.text(this,
-                "实验项：先在 adb 通道已授权（弹窗点过允许）的前提下，点上面的按钮，"
-                        + "App 会借 adb shell 执行 pm grant --user <N> 包名 WRITE_SECURE_SETTINGS，"
-                        + "然后试着自己直接写 /data/misc/adb/adb_keys。\n"
-                        + "这一步用来验证：拿到 WRITE_SECURE_SETTINGS 之后，能否不再需要每次开机点「允许 USB 调试」。"
-                        + "结果会原样显示在状态栏里，重启后是否还要点一次需要你实测。",
-                11, Ui.DIM);
-        privNote.setLineSpacing(Ui.dp(this, 3), 1f);
-        privNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        col.addView(privNote);
-        col.addView(Ui.space(this, 16));
-
-        // 4. 返回 / 主页键（无障碍授权）
-        col.addView(Ui.text(this, "4. 返回 / 主页键", 13, Ui.DIM));
-        LinearLayout row5 = new LinearLayout(this);
-        row5.setOrientation(LinearLayout.HORIZONTAL);
-        row5.setGravity(Gravity.CENTER_VERTICAL);
-        row5.setPadding(0, Ui.dp(this, 6), 0, 0);
-        row5.addView(Ui.button(this, "adb 开启", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                adbEnableA11y();
-            }
-        }));
-        row5.addView(Ui.button(this, "系统页", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openNavSettings();
-            }
-        }));
-        navState = Ui.text(this, "", 12, Ui.DIM);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.leftMargin = Ui.dp(this, 12);
-        row5.addView(navState, nlp);
-        col.addView(row5);
-
-        TextView navNote = Ui.text(this,
-                "副屏没有系统导航栏，点开一个应用后没法返回。坞和面板顶部那两个「←」「⌂」负责这个。\n"
-                        + "「⌂」把副驾屏自己的默认界面（" + NavService.PASSENGER_PKG + "）重新拉起来 —— "
-                        + "不能发系统 HOME，无障碍的全局 HOME 只作用在主屏，副屏没有系统桌面，按下去会全黑。\n"
-                        + "「←」不走无障碍：全局 BACK 也只作用在主屏，按下去退掉的是主屏那个应用（1.15 之前的毛病）。"
-                        + "现在改用本机 adb 把 BACK 注入到副屏（input -d 屏号 keyevent 4），所以「←」只要求 adb 通道通。",
-                11, Ui.DIM);
-        navNote.setLineSpacing(Ui.dp(this, 3), 1f);
-        navNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        col.addView(navNote);
-        col.addView(Ui.space(this, 16));
-
-        // 5. 副屏桌面（原第二页第 5 项）
-        col.addView(Ui.text(this, "5. 副屏桌面", 13, Ui.DIM));
+        // 3. 副屏桌面（原第二页第 5 项）
+        col.addView(Ui.text(this, "3. 副屏桌面", 13, Ui.DIM));
         col.addView(passengerRow());
         col.addView(Ui.space(this, 16));
 
-        // 6 / 7. 缩放放最后
-        col.addView(Ui.text(this, "6. 主界面缩放", 13, Ui.DIM));
+        // 4 / 5. 缩放放最后
+        col.addView(Ui.text(this, "4. 主界面缩放", 13, Ui.DIM));
         col.addView(scaleRow(false, Prefs.scale(this)));
         col.addView(Ui.space(this, 14));
 
-        col.addView(Ui.text(this, "7. 副屏坞缩放", 13, Ui.DIM));
+        col.addView(Ui.text(this, "5. 副屏坞缩放", 13, Ui.DIM));
         col.addView(scaleRow(true, Prefs.dockScale(this)));
         col.addView(Ui.space(this, 16));
 
@@ -533,7 +424,7 @@ public final class MainActivity extends Activity {
                         + "全程 AOSP 公开 API，不需要 root / 系统签名。\n"
                         + "· 关掉坞，副屏会回到底下原来那个界面。\n"
                         + "· 副屏右侧那条侧栏属于 " + BAR_PKG + "（普通 APPLICATION_OVERLAY 窗口），"
-                        + "在上面第 5 节「副屏桌面」里用「隐藏侧栏 / 恢复侧栏」通过本机 adb 的 appops 开关。\n"
+                        + "在上面第 3 节「副屏桌面」里用「隐藏侧栏 / 恢复侧栏」通过本机 adb 的 appops 开关。\n"
                         + "· 目标屏幕、投放、应用列表筛选挪到了第三页「旧版投屏功能」。\n"
                         + "· adb 通道只用在本机回环，不开端口、不连外网；密钥存在应用私有目录里。",
                 11, Ui.DIM);
@@ -678,14 +569,22 @@ public final class MainActivity extends Activity {
         }));
     }
 
-    private void refreshOverlayState() {
-        boolean ok = false;
+    /** 第一页「2. 获取USB调试权限」旁边那一行：USB 永久授权 / 悬浮窗 / 无障碍 三项是否就绪。 */
+    private void refreshPermState() {
+        if (permState == null) {
+            return;
+        }
+        boolean ov = false;
         try {
-            ok = Settings.canDrawOverlays(this);
+            ov = Settings.canDrawOverlays(this);
         } catch (Throwable ignored) {
         }
-        overlayState.setText(ok ? "悬浮窗：已授权" : "悬浮窗：未授权");
-        overlayState.setTextColor(ok ? 0xFF4CAF50 : Ui.DIM);
+        boolean usb = LocalAdb.persistedSaved(this);
+        boolean a11y = NavService.enabled(this);
+        permState.setText((ov ? "悬浮窗✓" : "悬浮窗✗")
+                + " " + (usb ? "USB✓" : "USB✗")
+                + " " + (a11y ? "无障碍✓" : "无障碍✗"));
+        permState.setTextColor(ov && usb && a11y ? 0xFF4CAF50 : Ui.DIM);
     }
 
     /** 读侧栏那个包的 SYSTEM_ALERT_WINDOW op 状态，不用连 adb。 */
@@ -725,7 +624,8 @@ public final class MainActivity extends Activity {
     private void setFloat(boolean on) {
         if (on) {
             if (!Settings.canDrawOverlays(this)) {
-                status.setText("先给「显示在其他应用上层」授权（第一页「2. 开机自动投放」里的「系统页 / adb 授权」），"
+                status.setText("先点第一页「2. 获取USB调试权限」，"
+                        + "把悬浮球需要的 USB 调试 / 悬浮窗 / 无障碍一次开好，"
                         + "悬浮球才挂得到副屏上。");
                 return;
             }
@@ -756,102 +656,6 @@ public final class MainActivity extends Activity {
         boolean on = FloatBallService.isRunning();
         floatState.setText(on ? "运行中" : "未运行");
         floatState.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
-    }
-
-    private void refreshNavState() {
-        if (navState == null) {
-            return;
-        }
-        boolean on = NavService.enabled(this);
-        navState.setText(on ? "已开启" : "未开启");
-        navState.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
-    }
-
-    private void refreshUsbState() {
-        if (usbState == null) {
-            return;
-        }
-        boolean ok = LocalAdb.persistedSaved(this);
-        usbState.setText(ok ? "已永久授权（重启免弹窗）" : "未永久授权（重启需点一次允许）");
-        usbState.setTextColor(ok ? 0xFF4CAF50 : Ui.DIM);
-        if (privState != null) {
-            boolean hasPriv = PrivEsc.has(this);
-            privState.setText(hasPriv ? "WRITE_SECURE_SETTINGS：已获得" : "WRITE_SECURE_SETTINGS：未获得");
-            privState.setTextColor(hasPriv ? 0xFF4CAF50 : Ui.DIM);
-        }
-    }
-
-    /** 实验：走「拆狍子」的提权链，看能不能让 App 自己写 adb_keys、免掉开机后的授权点击。 */
-    private void tryEscalate() {
-        status.setText("正在按作者方法提权…\n（需要一次已授权的 adb 通道；主屏弹「允许 USB 调试吗」时点允许）");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final Context ctx = getApplicationContext();
-                final String out = PrivEsc.escalate(ctx);
-                final boolean hasPriv = PrivEsc.has(ctx);
-                final String direct = hasPriv ? PrivEsc.tryWriteAdbKeysAsApp(ctx) : "（未拿到权限，不测）";
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        refreshUsbState();
-                        status.setText("提权测试（作者方法）结果：\n"
-                                + "权限：" + (hasPriv ? "WRITE_SECURE_SETTINGS 已获得" : "仍未获得")
-                                + "\nApp 直接写 adb_keys：" + direct
-                                + "\n\nshell 原始输出：\n" + out);
-                    }
-                });
-            }
-        }, "priv-escalate").start();
-    }
-
-    /**
-     * 「永久授权 USB 调试」：走已经授权的本机 adb 通道，把本应用的公钥写进系统 adb_keys，
-     * 以后重启车机 adbd 直接认这把钥匙，不用再手动点「允许 USB 调试吗」。
-     */
-    private void persistUsbKey() {
-        status.setText("正在把公钥写入系统 adb_keys…\n（如果主屏弹出「允许 USB 调试吗」，先点允许）");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final boolean ok = LocalAdb.persistNow(getApplicationContext());
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        refreshUsbState();
-                        if (ok) {
-                            status.setText("已永久授权：公钥已写进 /data/misc/adb/adb_keys，"
-                                    + "重启车机后不用再手动点「允许 USB 调试」。");
-                        } else {
-                            status.setText("没写进去：这台 ROM 的 /data/misc/adb/adb_keys 对普通 App 只读"
-                                    + "（或者 adb 通道没连上 / 弹窗没点允许）。\n"
-                                    + "这种情况下只能重启后在弹窗点一次「允许」；"
-                                    + "App 会复用同一条 adb 连接，一次授权管到下车。\n"
-                                    + "想确认可以让电脑 adb 执行：ls -l /data/misc/adb/adb_keys");
-                        }
-                    }
-                });
-            }
-        }, "usb-persist").start();
-    }
-
-    private void openNavSettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            status.setText("在无障碍列表里找到「副屏坞 · 返回/主页」并开启。\n"
-                    + "开完回来，「⌂」就能用了（「←」走的是 adb，不需要这个服务）。");
-        } catch (Throwable t) {
-            try {
-                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + getPackageName())));
-            } catch (Throwable ignored) {
-            }
-            status.setText("这台车机没有无障碍设置页，已跳到应用详情。\n"
-                    + "也可以用 adb 直接开：\n"
-                    + "settings put secure enabled_accessibility_services "
-                    + getPackageName() + "/.NavService\n"
-                    + "settings put secure accessibility_enabled 1");
-        }
     }
 
     /** 通过本机 adb 通道改 appops，切掉/恢复副屏那条侧栏。 */
@@ -1311,7 +1115,7 @@ public final class MainActivity extends Activity {
 
     /**
      * 「副屏桌面」一节：副屏被投黑、`⌂` 也拉不回来时的最后一根稻草。
-     * 「恢复副屏桌面」走 adb `am start --display` 把 copilotshowapp 拉回来并补唤醒/轻点；
+     * 「恢复副屏桌面」走 adb `am start --display` 把 copilotshowapp 拉回来并补唤醒键；
      * 「隐藏侧栏 / 恢复侧栏」拆成两个独立按钮，各自只发一条 appops 命令，不再按状态猜。
      */
     private View passengerRow() {
@@ -1369,8 +1173,8 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * 「隐藏侧栏专用开机自检」开关：开着时悬浮球服务启动 5 秒后先恢复副屏桌面
-     * （同时把侧栏权限放回 allow、补唤醒轻点），再过 3 秒重新隐藏侧栏。默认关。
+     * 「隐藏侧栏专用开机自检」开关：开着时悬浮球服务启动 1 秒后先恢复副屏桌面
+     * （同时把侧栏权限放回 allow、补唤醒键），再过 0.5 秒重新隐藏侧栏。默认关。
      */
     private View autoRescueRow() {
         LinearLayout row = new LinearLayout(this);
@@ -1386,8 +1190,8 @@ public final class MainActivity extends Activity {
                 Prefs.setAutoRescue(MainActivity.this, on);
                 paintAutoRescueState(state);
                 status.setText(on
-                        ? "已开启「隐藏侧栏专用开机自检」：\n悬浮球启动 5 秒后自动恢复副屏桌面"
-                        + "（同时恢复侧栏权限并补唤醒轻点），再过 3 秒重新隐藏侧栏。"
+                        ? "已开启「隐藏侧栏专用开机自检」：\n悬浮球启动 1 秒后自动恢复副屏桌面"
+                        + "（同时恢复侧栏权限并补唤醒键），再过 0.5 秒重新隐藏侧栏。"
                         : "已关闭「隐藏侧栏专用开机自检」。");
             }
         }));
@@ -1401,7 +1205,7 @@ public final class MainActivity extends Activity {
 
     private void paintAutoRescueState(TextView tv) {
         boolean on = Prefs.autoRescue(this);
-        tv.setText(on ? "已开启（5 秒后恢复桌面，再过 3 秒隐藏侧栏）" : "已关闭");
+        tv.setText(on ? "已开启（1 秒后恢复桌面，0.5 秒后隐藏侧栏）" : "已关闭");
         tv.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
     }
 
@@ -1858,172 +1662,108 @@ public final class MainActivity extends Activity {
         }, "dock-load-p").start();
     }
 
-    private void openOverlaySettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
-        } catch (Throwable t) {
+    // ---------------- 一键获取悬浮球所需权限 ----------------
+
+    /**
+     * 第一页「获取USB调试权限」：按顺序一次把悬浮球需要的三项权限都办好：
+     * 1) USB 永久授权（公钥写进 adb_keys，重启免弹窗）；
+     * 2) 悬浮窗（appops 给本应用开 SYSTEM_ALERT_WINDOW）；
+     * 3) 无障碍（adb 打开 NavService，面板的「← / ⌂」才能用）。
+     * 全程在本机 adb 通道上跑，首次会弹「允许 USB 调试吗」，点允许即可。
+     */
+    private void acquireUsbPermission() {
+        status.setText("正在获取悬浮球所需的权限（USB 调试 / 悬浮窗 / 无障碍）…\n"
+                + "首次可能弹出「允许 USB 调试吗」，请点允许。");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final Context ctx = getApplicationContext();
+                final boolean usb = LocalAdb.persistNow(ctx);
+                // 先确认 USB 永久授权，再用已通的 adb 通道开悬浮窗和无障碍
+                final String ovErr = usb ? grantOverlay(ctx) : "adb 通道没通，跳过";
+                final String a11yErr = usb ? grantA11y(ctx) : "adb 通道没通，跳过";
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshPermState();
+                        StringBuilder sb = new StringBuilder("获取USB调试权限结果：\n");
+                        sb.append(usb ? "· USB 调试：已永久授权（公钥在 adb_keys，重启免弹窗）"
+                                : "· USB 调试：未完成（弹窗没点允许，或这台 ROM 不让写 adb_keys）");
+                        sb.append("\n· 悬浮窗：").append(ovErr == null ? "已授权" : "未完成（" + ovErr + "）");
+                        sb.append("\n· 无障碍：").append(a11yErr == null ? "已开启" : "未完成（" + a11yErr + "）");
+                        if (usb && ovErr == null && a11yErr == null) {
+                            sb.append("\n\n三项都好了，回上面「1. 悬浮球」点「开启」就能用。");
+                        }
+                        status.setText(sb.toString());
+                    }
+                });
+            }
+        }, "float-perms").start();
+    }
+
+    /** 后台线程：给本应用开悬浮窗（appops SYSTEM_ALERT_WINDOW）；成功返回 null，失败返回原因。 */
+    private String grantOverlay(Context ctx) {
+        final String pkg = ctx.getPackageName();
+        String[] users = {"", "--user 10", "--user 0"};
+        String lastCmd = "";
+        for (String u : users) {
+            String cmd = "appops set " + (u.length() == 0 ? "" : u + " ")
+                    + pkg + " SYSTEM_ALERT_WINDOW allow";
+            LocalAdb.Result r = LocalAdb.shell(ctx, cmd);
+            lastCmd = cmd;
+            if (!r.ok) {
+                return "adb 通道不通";
+            }
             try {
-                startActivity(new Intent(Settings.ACTION_SETTINGS));
+                Thread.sleep(400L);
+            } catch (InterruptedException ignored) {
+            }
+            boolean granted = false;
+            try {
+                granted = Settings.canDrawOverlays(ctx);
             } catch (Throwable ignored) {
             }
+            if (granted) {
+                return null;
+            }
         }
+        return "命令发出去了仍是未授权（最后一条：" + lastCmd + "）";
     }
 
-
-    /**
-     * 用本机 adb 通道直接给悬浮窗授权：`appops set <包> SYSTEM_ALERT_WINDOW allow`。
-     *
-     * 车机的「显示在其他应用上层」设置页被 ROM 拦掉（提示「您的车辆不支持此功能」）时走这条 ——
-     * 动的还是同一个系统开关，权限仍然记在本应用的 appop 上，不是绕过系统。
-     *
-     * appops 是按用户存的，而这套 UI 跑在副驾那个 user 上，所以依次试「当前用户 / user 10 / user 0」，
-     * 哪一次能让 canDrawOverlays() 变 true 就算成功。
-     */
-    private void adbAllowOverlay() {
-        final String pkg = getPackageName();
-        status.setText("正在连本机 adb 给悬浮窗授权…");
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                String[] users = {"", "--user 10", "--user 0"};
-                String okCmd = null;
-                String lastOut = "";
-                String lastCmd = "";
-                for (String u : users) {
-                    String cmd = "appops set " + (u.length() == 0 ? "" : u + " ")
-                            + pkg + " SYSTEM_ALERT_WINDOW allow";
-                    LocalAdb.Result r = LocalAdb.shell(getApplicationContext(), cmd);
-                    lastCmd = cmd;
-                    lastOut = r.output;
-                    if (!r.ok) {
-                        break;
-                    }
-                    try {
-                        Thread.sleep(500L);
-                    } catch (InterruptedException ignored) {
-                    }
-                    boolean granted = false;
-                    try {
-                        granted = Settings.canDrawOverlays(MainActivity.this);
-                    } catch (Throwable ignored) {
-                    }
-                    if (granted) {
-                        okCmd = cmd;
-                        break;
-                    }
-                }
-                final String fOk = okCmd;
-                final String fOut = lastOut;
-                final String fCmd = lastCmd;
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        refreshOverlayState();
-                        if (fOk != null) {
-                            status.setText("悬浮窗已授权。\n" + fOk
-                                    + "\n回到第一页「1. 悬浮球」点「开启」，副屏上就有球了。"
-                                    + adbKeyNote());
-                        } else if (fOut != null && fOut.length() > 0 && fOut.contains("Exception")) {
-                            status.setText("adb 通道出错：" + fOut);
-                        } else {
-                            status.setText("命令发出去了，但系统仍判未授权。\n"
-                                    + (fOut.length() == 0 ? "adbd 无报错" : fOut) + "\n"
-                                    + "试过的最后一条：" + fCmd + "\n"
-                                    + "可以在电脑上执行同一条命令再确认一次。");
-                        }
-                    }
-                });
-            }
-        }, "adb-overlay").start();
-    }
-
-    /**
-     * 用本机 adb 开无障碍：把本应用的服务塞进该 user 的 enabled_accessibility_services，
-     * 再把总开关置 1。设置页被 ROM 拦掉时走这条，效果和在设置里手动打开一样。
-     */
-    private void adbEnableA11y() {
-        status.setText("正在连本机 adb 开启无障碍…");
-        final String comp = new ComponentName(this, NavService.class).flattenToString();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                LocalAdb.Result r1 = LocalAdb.shell(getApplicationContext(),
-                        "settings get secure enabled_accessibility_services");
-                String cur = r1.ok ? r1.output.trim() : "";
-                if ("null".equalsIgnoreCase(cur)) {
-                    cur = "";
-                }
-                String list = cur.contains(comp) ? cur
-                        : (cur.length() == 0 ? comp : comp + ":" + cur);
-                String[] users = {"", "--user 10", "--user 0"};
-                boolean ok = false;
-                String lastOut = "";
-                String usedCmd = "";
-                for (String u : users) {
-                    String pre = u.length() == 0 ? "" : u + " ";
-                    String cmd = "settings " + pre + "put secure enabled_accessibility_services \""
-                            + list + "\"; settings " + pre + "put secure accessibility_enabled 1";
-                    LocalAdb.Result r = LocalAdb.shell(getApplicationContext(), cmd);
-                    lastOut = r.output;
-                    usedCmd = cmd;
-                    if (!r.ok) {
-                        break;
-                    }
-                    try {
-                        Thread.sleep(900L);
-                    } catch (InterruptedException ignored) {
-                    }
-                    if (NavService.enabled(MainActivity.this)) {
-                        ok = true;
-                        break;
-                    }
-                }
-                final boolean fOk = ok;
-                final String fOut = lastOut;
-                final String fCmd = usedCmd;
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        refreshNavState();
-                        if (fOk) {
-                            status.setText("无障碍已开启（" + comp + "）。\n"
-                                    + "「⌂」现在能用了（「←」走的是 adb 通道）。");
-                        } else if (fOut.length() > 0) {
-                            status.setText("adb 开启无障碍失败：\n" + fOut
-                                    + "\n最后一条：" + fCmd);
-                        } else {
-                            status.setText("设置写进去了，但服务还没连上。\n"
-                                    + "等几秒看上面「已开启 / 未开启」；仍不行就重启一次车机，"
-                                    + "或用命令行确认：\n"
-                                    + "adb shell settings put secure enabled_accessibility_services \""
-                                    + comp + "\"");
-                        }
-                    }
-                });
-            }
-        }, "adb-a11y").start();
-    }
-
-    /**
-     * 授权弹窗的补充说明：这台车到底有没有把我们的公钥写进 adb_keys。
-     * 没写进去的话勾「始终允许」是白勾的 —— 只能在 App 里把连接复用起来，
-     * 一个进程生命周期最多弹一次（见 LocalAdb 的注释）。
-     */
-    private String adbKeyNote() {
-        try {
-            if (LocalAdb.keyPersisted(getApplicationContext())) {
-                return "\n公钥已写进 adb_keys，以后连上来不会再弹授权窗。";
-            }
-            if (LocalAdb.tryPersistKey(getApplicationContext())) {
-                return "\n顺手把公钥写进了 adb_keys —— 以后连上来不会再弹授权窗，"
-                        + "「始终允许」勾不勾都无所谓了。";
-            }
-        } catch (Throwable ignored) {
+    /** 后台线程：用本机 adb 开无障碍（把 NavService 写进 enabled_accessibility_services）；成功返回 null。 */
+    private String grantA11y(Context ctx) {
+        final String comp = new ComponentName(ctx, NavService.class).flattenToString();
+        if (NavService.enabled(ctx)) {
+            return null;
         }
-        return "\n注意：这台车没把公钥存进 adb_keys，勾「始终允许」不管用。"
-                + "\nApp 已经把 adb 连接做成一条长期复用的通道，所以一个进程里最多弹一次授权窗"
-                + "（杀掉 App 或重启车机后可能再弹一次）。";
+        LocalAdb.Result r1 = LocalAdb.shell(ctx,
+                "settings get secure enabled_accessibility_services");
+        String cur = r1.ok ? r1.output.trim() : "";
+        if ("null".equalsIgnoreCase(cur)) {
+            cur = "";
+        }
+        String list = cur.contains(comp) ? cur
+                : (cur.length() == 0 ? comp : comp + ":" + cur);
+        String[] users = {"", "--user 10", "--user 0"};
+        String lastOut = "";
+        for (String u : users) {
+            String pre = u.length() == 0 ? "" : u + " ";
+            String cmd = "settings " + pre + "put secure enabled_accessibility_services \""
+                    + list + "\"; settings " + pre + "put secure accessibility_enabled 1";
+            LocalAdb.Result r = LocalAdb.shell(ctx, cmd);
+            lastOut = r.output;
+            if (!r.ok) {
+                return "adb 通道不通" + (lastOut.length() > 0 ? "：" + lastOut : "");
+            }
+            try {
+                Thread.sleep(900L);
+            } catch (InterruptedException ignored) {
+            }
+            if (NavService.enabled(ctx)) {
+                return null;
+            }
+        }
+        return "设置写进去了但服务还没连上";
     }
 
     private void toast(String s) {

@@ -106,7 +106,7 @@ public final class FloatBallService extends Service implements DockView.Callback
         startForegroundCompat();
 
         if (!Settings.canDrawOverlays(this)) {
-            toast("没有「显示在其他应用上层」权限。回主界面第一页「2. 开机自动投放」点「系统页 / adb 授权」。");
+            toast("没有「显示在其他应用上层」权限。回主界面第一页「2. 获取USB调试权限」点一下。");
             stopSelf();
             return;
         }
@@ -119,15 +119,15 @@ public final class FloatBallService extends Service implements DockView.Callback
             return;
         }
         running = true;
-        // 「隐藏侧栏专用开机自检」开着时：悬浮球起来 5 秒后先恢复一次副屏桌面
-        // （同时把侧栏权限放回 allow、补唤醒轻点），再过 3 秒重新把侧栏隐藏。
-        // 5 秒是给开机 USB 调试授权留出时间（之前 2.5 秒会抢在授权前调 adb）。
+        // 「隐藏侧栏专用开机自检」开着时：悬浮球起来 1 秒后先恢复一次副屏桌面
+        // （同时把侧栏权限放回 allow、补唤醒键），再过 0.5 秒重新把侧栏隐藏。
+        // 旧版应用坞不参与开机流程，只在这里救屏 + 隐藏侧栏。
         if (Prefs.autoRescue(this)) {
-            main.postDelayed(autoRescueBoot, 5000L);
+            main.postDelayed(autoRescueBoot, 1000L);
         }
     }
 
-    /** 开机自检第 1 步：恢复副屏桌面（NavService.rescue），完成后 3 秒进入第 2 步。 */
+    /** 开机自检第 1 步：恢复副屏桌面（NavService.rescue），完成后 0.5 秒进入第 2 步。 */
     private final Runnable autoRescueBoot = new Runnable() {
         @Override
         public void run() {
@@ -143,13 +143,13 @@ public final class FloatBallService extends Service implements DockView.Callback
                             }
                         });
                     }
-                    main.postDelayed(hideBarAfterRescue, 3000L);
+                    main.postDelayed(hideBarAfterRescue, 500L);
                 }
             }, "auto-rescue").start();
         }
     };
 
-    /** 开机自检第 2 步：恢复完桌面 3 秒后重新把侧栏隐藏（appops deny）。 */
+    /** 开机自检第 2 步：恢复完桌面 0.5 秒后重新把侧栏隐藏（appops deny）。 */
     private final Runnable hideBarAfterRescue = new Runnable() {
         @Override
         public void run() {

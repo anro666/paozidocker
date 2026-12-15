@@ -155,9 +155,8 @@ public final class NavService extends AccessibilityService {
     }
 
     /**
-     * 救屏专用：先把侧栏权限放回 allow，再把桌面拉回来，最后补一次唤醒 + 轻点，
-     * 让那块屏真正绘制出来。车上实测过，`am start` 成功但屏还是黑的时候，
-     * 手动点一下屏就好了 —— 这里就是把那一下自动化。
+     * 救屏专用：先把侧栏权限放回 allow，再把桌面拉回来，最后补一次唤醒键，
+     * 让那块屏真正绘制出来。
      * 只给「恢复副屏桌面」按钮用（1.35 起「只拉桌面」那个按钮已删），`⌂` 不走这条路。
      */
     static String rescue(Context c, int displayId) {
@@ -370,44 +369,15 @@ public final class NavService extends AccessibilityService {
     }
 
     /**
-     * 给那块屏送一次「唤醒 + 轻点」。只发键和坐标已知的轻点，不点任何按钮：
-     * KEYCODE_WAKEUP(224) 负责把屏从休眠/假黑里叫起来，tap 只落在屏幕正中偏上，
-     * 桌面在这一带一般没有可点的控件，命中最多是空点一下。
+     * 给那块屏送一次唤醒键：KEYCODE_WAKEUP(224) 把屏从休眠 / 假黑里叫起来。
+     * 不再补「轻点」—— 恢复副屏不需要点击动作，免得误点到桌面上的控件。
      */
     private static void wake(Context c, int displayId) {
         LocalAdb.shell(c, "input -d " + displayId + " keyevent 224");
         try {
-            Thread.sleep(220L);
-        } catch (InterruptedException ignored) {
-        }
-        int[] wh = displaySize(c, displayId);
-        LocalAdb.shell(c, "input -d " + displayId + " tap "
-                + (wh[0] / 2) + " " + (wh[1] / 3));
-        try {
             Thread.sleep(260L);
         } catch (InterruptedException ignored) {
         }
-    }
-
-    /** 取那块屏的分辨率，拿不到就按车机副屏的 1920x720 估。 */
-    private static int[] displaySize(Context c, int displayId) {
-        try {
-            android.hardware.display.DisplayManager dm =
-                    (android.hardware.display.DisplayManager)
-                            c.getSystemService(Context.DISPLAY_SERVICE);
-            if (dm != null) {
-                Display d = dm.getDisplay(displayId);
-                if (d != null) {
-                    android.graphics.Point p = new android.graphics.Point();
-                    d.getRealSize(p);
-                    if (p.x > 0 && p.y > 0) {
-                        return new int[]{p.x, p.y};
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return new int[]{1920, 720};
     }
 
     /** 问系统要 copilotshowapp 的 launcher 组件名（`包/Activity`），拿到就缓存。 */
