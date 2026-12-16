@@ -94,6 +94,10 @@
 
 本项目为个人自用工具，与零跑 / Leapmotor 无隶属、授权或背书关系。修改车机设置、安装第三方应用存在一定风险，请自行评估并承担后果。
 
+## 更多
+
+- 开发者 / 技术细节：[docs/TECHNICAL.md](docs/TECHNICAL.md)
+
 ## License
 
 [MIT](LICENSE)
