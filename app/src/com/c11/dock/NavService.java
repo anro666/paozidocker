@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.provider.Settings;
@@ -451,6 +452,165 @@ public final class NavService extends AccessibilityService {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    // ---------------- 杀副屏当前应用（照工控分屏 TriSplit 的做法） ----------------
+
+    /** 杀进程探测结果：要么 err 有值，要么 pkg 有值（system 标记是不是系统组件）。 */
+    static final class KillTarget {
+        final String pkg;
+        final boolean system;
+        final String err;
+
+        KillTarget(String pkg, boolean system, String err) {
+            this.pkg = pkg;
+            this.system = system;
+            this.err = err;
+        }
+    }
+
+    /**
+     * 工控分屏（TriSplit）同款：用 `am stack list` 找那块屏的任务栈顶层包名。
+     *
+     * <p>android 12 上 `dumpsys window displays` 的焦点行在车机 ROM 里经常读不到副屏，
+     * TriSplit 走的是任务栈：RootTask 行带 displayId，下面紧跟的 taskId 行
+     * 「: 包名/Activity」里的包名就是那块屏当前显示的应用（最后一个任务即栈顶）。
+     *
+     * @return 包名（可能是空串 = 那块屏没有任务）；null = adb 不通 / 没读到
+     */
+    private static Integer intAfter(String line, String key) {
+        int at = line.indexOf(key);
+        if (at < 0) {
+            return null;
+        }
+        int p = at + key.length();
+        int q = p;
+        while (q < line.length() && Character.isDigit(line.charAt(q))) {
+            q++;
+        }
+        if (q <= p) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(line.substring(p, q));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    static String stackTopPackage(Context c, int displayId) {
+        LocalAdb.Result r = LocalAdb.shell(c, "am stack list");
+        if (!r.ok) {
+            return null;
+        }
+        String out = r.output == null ? "" : r.output;
+        // 同一个 display 上会堆着好几个 RootTask（后台不可见的应用也都在列表里），
+        // 车机 ROM 的输出顺序不是按前后台排的：可见的那个 taskId 行带 visible=true，
+        // 可能排在最前也可能排在中间。所以先按 RootTask 分块，优先取 visible=true 的块，
+        // 没有 visible 标记时再退回最后一块（和工控分屏一致）。
+        String visiblePkg = "";
+        String lastPkg = "";
+        int curDisplay = -1;
+        String blockPkg = "";
+        boolean blockVisible = false;
+        for (String raw : out.split("\n")) {
+            String line = raw.trim();
+            if (line.startsWith("RootTask id=")) {
+                if (curDisplay == displayId && blockPkg.length() > 0) {
+                    lastPkg = blockPkg;
+                    if (blockVisible) {
+                        visiblePkg = blockPkg;
+                    }
+                }
+                Integer d = intAfter(line, "displayId=");
+                curDisplay = d == null ? -1 : d.intValue();
+                blockPkg = "";
+                blockVisible = false;
+            } else if (curDisplay == displayId && line.startsWith("taskId=")) {
+                if (line.contains("visible=true")) {
+                    blockVisible = true;
+                }
+                if (blockPkg.length() == 0) {
+                    int sep = line.indexOf(": ");
+                    if (sep <= 0) {
+                        continue;
+                    }
+                    String rest = line.substring(sep + 2);
+                    int slash = rest.indexOf('/');
+                    if (slash <= 0) {
+                        continue;
+                    }
+                    String cand = rest.substring(0, slash).trim();
+                    int sp = cand.indexOf(' ');
+                    if (sp > 0) {
+                        cand = cand.substring(0, sp);
+                    }
+                    if (cand.length() > 0) {
+                        blockPkg = cand;
+                    }
+                }
+            }
+        }
+        if (curDisplay == displayId && blockPkg.length() > 0) {
+            lastPkg = blockPkg;
+            if (blockVisible) {
+                visiblePkg = blockPkg;
+            }
+        }
+        return visiblePkg.length() > 0 ? visiblePkg : lastPkg;
+    }
+
+    static KillTarget killProbe(Context c, int displayId) {
+        String pkg = stackTopPackage(c, displayId);
+        if (pkg == null) {
+            return new KillTarget(null, false,
+                    "adb 读不到 display " + displayId + " 的任务栈（先确认 USB 调试已授权）");
+        }
+        if (pkg.length() == 0) {
+            return new KillTarget(null, false,
+                    "display " + displayId + " 上没有正在运行的应用");
+        }
+        if (pkg.equals(c.getPackageName())) {
+            return new KillTarget(null, false,
+                    "display " + displayId + " 当前显示的是应用坞自己，不能杀（会把悬浮球一起关掉）");
+        }
+        return new KillTarget(pkg, isSystemPkg(c, pkg), null);
+    }
+
+    static boolean isSystemPkg(Context c, String pkg) {
+        try {
+            return (c.getPackageManager().getApplicationInfo(pkg, 0).flags
+                    & ApplicationInfo.FLAG_SYSTEM) != 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * 工控分屏同款杀法：`am force-stop --user current <包名>`。
+     * 不再走 am stack remove / 各 user 遍历，少绕几道弯，也不依赖 dumpsys 焦点解析。
+     *
+     * @return null = 已执行；否则是失败原因
+     */
+    static String killPassenger(Context c, int displayId, String pkg) {
+        if (pkg == null || pkg.length() == 0) {
+            return "没有拿到要杀的应用包名";
+        }
+        String cmd = "am force-stop --user current " + pkg;
+        LocalAdb.Result r = LocalAdb.shell(c, cmd);
+        if (!r.ok) {
+            return "adb 通道不通，命令没发出去：\n" + r.output + "\n命令：" + cmd;
+        }
+        try {
+            Thread.sleep(450L);
+        } catch (InterruptedException ignored) {
+        }
+        String now = stackTopPackage(c, displayId);
+        if (now != null && now.equals(pkg)) {
+            return "命令发出去了（" + cmd + "），但 display " + displayId
+                    + " 顶层还是 " + pkg + "——它可能被系统或自己又拉起来了";
+        }
+        return null;
     }
 
     /** 用户有没有在设置里勾上我们。 */

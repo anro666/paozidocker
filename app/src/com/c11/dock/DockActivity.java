@@ -23,6 +23,8 @@ import android.widget.Toast;
 public final class DockActivity extends Activity implements DockView.Callback {
 
     public static final String ACTION_CLOSE = "com.c11.dock.CLOSE";
+    /** 应用清单 / 显示模式改了：就地重载网格，不再关掉重投（避免副屏闪一下、抢掉正在用的应用）。 */
+    public static final String ACTION_RELOAD = "com.c11.dock.RELOAD";
 
     private DockView dock;
     private int displayId = -1;
@@ -32,6 +34,15 @@ public final class DockActivity extends Activity implements DockView.Callback {
     private final BroadcastReceiver closeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            String action = intent == null ? null : intent.getAction();
+            if (ACTION_RELOAD.equals(action)) {
+                if (dock != null) {
+                    dock.setFilterMode(Prefs.filterMode(DockActivity.this));
+                    dock.setCustomMode(Prefs.appMode(DockActivity.this) == 1);
+                }
+                reload();
+                return;
+            }
             finish();
         }
     };
@@ -50,6 +61,7 @@ public final class DockActivity extends Activity implements DockView.Callback {
         Ui.setScale(Prefs.dockScale(this));
         dock = new DockView(this, this);
         dock.setFilterMode(Prefs.filterMode(this));
+        dock.setCustomMode(Prefs.appMode(this) == 1);
         dock.setFooter("display " + displayId + "  ·  正在读取应用列表…");
         setContentView(dock);
         enterImmersive();
@@ -106,7 +118,9 @@ public final class DockActivity extends Activity implements DockView.Callback {
     protected void onStart() {
         super.onStart();
         try {
-            registerReceiver(closeReceiver, new IntentFilter(ACTION_CLOSE));
+            IntentFilter f = new IntentFilter(ACTION_CLOSE);
+            f.addAction(ACTION_RELOAD);
+            registerReceiver(closeReceiver, f);
         } catch (Throwable ignored) {
         }
     }
@@ -124,10 +138,11 @@ public final class DockActivity extends Activity implements DockView.Callback {
         final int token = ++loadToken;
         final Context app = getApplicationContext();
         final int mode = Prefs.filterMode(this);
+        final boolean custom = Prefs.appMode(this) == 1;
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final AppListLoader.Result r = AppListLoader.load(app, mode);
+                final AppListLoader.Result r = AppListLoader.loadForDock(app);
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -136,6 +151,7 @@ public final class DockActivity extends Activity implements DockView.Callback {
                         }
                         dock.setApps(r.apps);
                         dock.setFilterMode(mode);
+                        dock.setCustomMode(custom);
                         StringBuilder s = new StringBuilder();
                         s.append("display ").append(displayId).append("  ·  ")
                                 .append(r.apps.size()).append(" 个应用");
@@ -176,6 +192,9 @@ public final class DockActivity extends Activity implements DockView.Callback {
 
     @Override
     public void onFilter() {
+        if (Prefs.appMode(this) == 1) {
+            return;
+        }
         int next = (Prefs.filterMode(this) + 1) % 3;
         Prefs.setFilterMode(this, next);
         dock.setFilterMode(next);

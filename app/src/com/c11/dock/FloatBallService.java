@@ -1,5 +1,6 @@
 package com.c11.dock;
 
+import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -11,6 +12,7 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.hardware.display.DisplayManager;
@@ -20,14 +22,17 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
+import android.view.ContextThemeWrapper;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -179,6 +184,11 @@ public final class FloatBallService extends Service implements DockView.Callback
         }
         if (intent != null && ACTION_REFRESH.equals(intent.getAction())) {
             applyBallLook();
+            // 应用清单 / 显示模式改了：面板开着就顺手重载，不用等用户关掉重开
+            if (dockView != null) {
+                dockView.setCustomMode(Prefs.appMode(this) == 1);
+                loadApps();
+            }
             return START_STICKY;
         }
         return START_STICKY;
@@ -528,6 +538,7 @@ public final class FloatBallService extends Service implements DockView.Callback
             dockView.setBackground(panelBg(glass, panelLight, false));
             dockView.setClipToOutline(true);
             dockView.setFilterMode(Prefs.filterMode(this));
+            dockView.setCustomMode(Prefs.appMode(this) == 1);
             dockView.setFooter("display " + displayId + "  ·  读取应用列表…");
             panel.addView(dockView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -627,8 +638,8 @@ public final class FloatBallService extends Service implements DockView.Callback
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final AppListLoader.Result r = AppListLoader.load(
-                        getApplicationContext(), Prefs.filterMode(FloatBallService.this));
+                final AppListLoader.Result r = AppListLoader.loadForDock(
+                        getApplicationContext());
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -682,6 +693,9 @@ public final class FloatBallService extends Service implements DockView.Callback
 
     @Override
     public void onFilter() {
+        if (Prefs.appMode(this) == 1) {
+            return;
+        }
         int next = (Prefs.filterMode(this) + 1) % 3;
         Prefs.setFilterMode(this, next);
         if (dockView != null) {
@@ -693,6 +707,168 @@ public final class FloatBallService extends Service implements DockView.Callback
     @Override
     public boolean supportsFullscreen() {
         return true;
+    }
+
+    @Override
+    public boolean supportsKill() {
+        return true;
+    }
+
+    /** 功能框里的垃圾桶图标：用工控分屏同款办法杀掉这块屏当前应用；系统应用先弹确认，用户继续就杀。 */
+    @Override
+    public void onKill() {
+        final Context app = getApplicationContext();
+        final int d = displayId;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final NavService.KillTarget t = NavService.killProbe(app, d);
+                if (t.err != null) {
+                    toastOnMain(t.err);
+                    return;
+                }
+                if (t.system) {
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            confirmKillSystem(t.pkg, d);
+                        }
+                    });
+                    return;
+                }
+                killTarget(t.pkg, d);
+            }
+        }, "float-kill").start();
+    }
+
+    /** 线程里 force-stop 并复核，成功后收起面板并提示。 */
+    private void killTarget(final String pkg, final int d) {
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String err = NavService.killPassenger(app, d, pkg);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (err == null) {
+                            closePanel();
+                            toast("已杀掉 " + pkg);
+                        } else {
+                            toast(err);
+                        }
+                    }
+                });
+            }
+        }, "float-kill-adb").start();
+    }
+
+    /**
+     * 系统组件确认框。服务里没有 Activity 的窗口令牌，所以用副屏的 displayCtx 建 Dialog，
+     * 窗口类型改成 TYPE_APPLICATION_OVERLAY（本服务已有悬浮窗权限），并挂在该屏上。
+     */
+    private void confirmKillSystem(final String pkg, final int d) {
+        if (displayCtx == null) {
+            return;
+        }
+        final Context c = displayCtx;
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(26), dp(24), dp(26), dp(22));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(0xFF161C24);
+        bg.setStroke(dp(1), 0xFF2B3644);
+        box.setBackground(bg);
+
+        TextView title = Ui.text(c, "此应用为系统组件", 21, Ui.FG);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(title);
+
+        TextView msg = Ui.text(c, pkg + " 是系统组件，杀掉它可能会出现问题。\n\n仍然继续就杀了。", 17, Ui.FG);
+        msg.setLineSpacing(dp(5), 1f);
+        msg.setPadding(0, dp(14), 0, dp(20));
+        box.addView(msg);
+
+        LinearLayout btns = new LinearLayout(c);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.END);
+
+        TextView cancel = Ui.text(c, "取消", 16, Ui.FG);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(dp(22), dp(12), dp(22), dp(12));
+        GradientDrawable cg = new GradientDrawable();
+        cg.setCornerRadius(dp(12));
+        cg.setColor(0xFF1B222C);
+        cancel.setBackground(cg);
+        cancel.setClickable(true);
+        btns.addView(cancel);
+
+        TextView ok = Ui.text(c, "仍然杀掉", 16, Ui.ON_ACCENT);
+        ok.setGravity(Gravity.CENTER);
+        ok.setTypeface(Typeface.DEFAULT_BOLD);
+        ok.setPadding(dp(22), dp(12), dp(22), dp(12));
+        GradientDrawable og = new GradientDrawable();
+        og.setCornerRadius(dp(12));
+        og.setColor(Ui.ACCENT);
+        ok.setBackground(og);
+        ok.setClickable(true);
+        LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        okLp.leftMargin = dp(12);
+        btns.addView(ok, okLp);
+        box.addView(btns);
+
+        final AlertDialog dlg;
+        try {
+            dlg = new AlertDialog.Builder(new ContextThemeWrapper(c,
+                    android.R.style.Theme_DeviceDefault_Dialog_Alert))
+                    .setView(box).create();
+            Window w = dlg.getWindow();
+            if (w != null) {
+                // 不抢焦点：面板本身就是不抢焦点的浮窗，否则会把下面的应用顶掉
+                w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+                w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+                w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            }
+        } catch (Throwable t) {
+            toast("确认框弹不出来：" + t.getClass().getSimpleName());
+            return;
+        }
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+                killTarget(pkg, d);
+            }
+        });
+        try {
+            dlg.show();
+            Window w = dlg.getWindow();
+            if (w != null) {
+                DisplayMetrics dm = new DisplayMetrics();
+                display.getRealMetrics(dm);
+                w.setLayout((int) (dm.widthPixels * 0.86f), ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
+        } catch (Throwable t) {
+            toast("确认框弹不出来：" + t.getClass().getSimpleName());
+        }
+    }
+
+    private void toastOnMain(final String msg) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                toast(msg);
+            }
+        });
     }
 
     @Override

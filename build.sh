@@ -14,8 +14,8 @@ MIN_SDK=26
 TARGET_SDK=32
 
 # 版本号只在这里改一处：产物名带版本，装过哪个版本一眼能看出来
-VER_CODE=50
-VER_NAME="1.48"
+VER_CODE=61
+VER_NAME="1.61"
 # 产物用中文名 + 版本号（仓库名 / 包名仍是 paozidocker / com.c11.dock）
 APP_CN="狍子多屏应用坞"
 APK="$ROOT/$APP_CN-$VER_NAME.apk"
@@ -38,6 +38,7 @@ echo "[2/6] 链接资源 + 生成 AndroidManifest"
   -o "$OUT/base.apk" \
   -I "$AJAR" \
   --manifest "$APP/AndroidManifest.xml" \
+  -A "$APP/assets" \
   "$OUT/res.zip" \
   --java "$OUT/gen" \
   --min-sdk-version $MIN_SDK \

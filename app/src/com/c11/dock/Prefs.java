@@ -3,6 +3,9 @@ package com.c11.dock;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public final class Prefs {
     private static final String FILE = "c11dock";
 
@@ -204,5 +207,50 @@ public final class Prefs {
     public static void setPanelTransparency(Context c, int v) {
         int n = v < 0 ? 0 : (v > 90 ? 90 : v);
         sp(c).edit().putInt("panel_trans", n).apply();
+    }
+
+    /** 应用清单模式：0 = 固定显示个人安装应用；1 = 自定义添加（含系统应用）。 */
+    public static int appMode(Context c) {
+        return sp(c).getInt("dock_app_mode", 0);
+    }
+
+    public static void setAppMode(Context c, int mode) {
+        sp(c).edit().putInt("dock_app_mode", mode == 1 ? 1 : 0).apply();
+    }
+
+    /** 自定义清单里的包名，一行一个。 */
+    public static List<String> customApps(Context c) {
+        String raw = sp(c).getString("dock_custom_apps", "");
+        List<String> out = new ArrayList<String>();
+        if (raw == null || raw.length() == 0) {
+            return out;
+        }
+        for (String line : raw.split("\n")) {
+            String p = line.trim();
+            if (p.length() > 0) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    public static void setCustomApps(Context c, List<String> pkgs) {
+        StringBuilder sb = new StringBuilder();
+        if (pkgs != null) {
+            for (String p : pkgs) {
+                if (p == null) {
+                    continue;
+                }
+                String t = p.trim();
+                if (t.length() == 0) {
+                    continue;
+                }
+                if (sb.length() > 0) {
+                    sb.append('\n');
+                }
+                sb.append(t);
+            }
+        }
+        sp(c).edit().putString("dock_custom_apps", sb.toString()).apply();
     }
 }

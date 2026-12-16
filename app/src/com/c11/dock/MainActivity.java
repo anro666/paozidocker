@@ -2,6 +2,7 @@ package com.c11.dock;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
+import android.app.AlertDialog;
 import android.app.AppOpsManager;
 import android.app.Presentation;
 import android.content.Context;
@@ -10,6 +11,8 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -17,10 +20,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.hardware.display.DisplayManager;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -31,6 +38,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -49,6 +58,7 @@ public final class MainActivity extends Activity {
     private TextView barState;
     private TextView floatState;
     private TextView iconState;
+    private TextView killState;
     /** 选图 → 圆形取景两步的请求码。 */
     private static final int REQ_PICK_ICON = 4101;
     private static final int REQ_CROP_ICON = 4102;
@@ -132,17 +142,10 @@ public final class MainActivity extends Activity {
 
         page.addView(Ui.title(this, "狍子多屏应用坞", 24));
         TextView sub = Ui.text(this,
-                "选一块屏，把应用坞投上去；坞里点图标就在那块屏打开。常用设置在第一页，旧版投屏功能在第三页。",
+                "把应用坞投到副屏，点图标就在副屏打开应用；悬浮球常驻副屏，随时唤出半屏应用面板。",
                 13, Ui.DIM);
-        sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
         page.addView(sub);
-        TextView models = Ui.text(this,
-                "经测试，副屏悬浮球在 C16 / C11 / D19 上均可使用；"
-                        + "「隐藏侧栏」只在 24 款 C11（8295）上实测过，其余车型未验证。",
-                11, Ui.DIM);
-        models.setLineSpacing(Ui.dp(this, 3), 1f);
-        models.setPadding(0, 0, 0, Ui.dp(this, 8));
-        page.addView(models);
 
         TextView oss = Ui.text(this,
                 "本项目完全开源：https://github.com/anro666/paozidocker  欢迎各位提建议",
@@ -391,8 +394,9 @@ public final class MainActivity extends Activity {
 
         TextView permNote = Ui.text(this,
                 "获取悬浮球所需的权限（点一次按钮依次办好）：\n"
-                        + "· USB 调试：把本应用公钥写进系统 /data/misc/adb/adb_keys，重启车机不用再手动点允许"
-                        + "（首次会弹「允许 USB 调试吗」，点允许即可）；\n"
+                        + "· USB 调试：弹「允许 USB 调试吗」点允许即接通本机 adb；能写的话会把公钥写进系统 "
+                        + "/data/misc/adb/adb_keys，重启车机不用再手动允许"
+                        + "（个别 ROM 不让写，那就只对本次开机有效，重启后再点一次允许即可）；\n"
                         + "· 悬浮窗：用本机 adb 把「显示在其他应用上层」打开，悬浮球才挂得到副屏；\n"
                         + "· 无障碍：开启「副屏坞 · 返回/主页」，悬浮球面板里的「←」「⌂」才能用。\n"
                         + "三项都绿了就能正常用悬浮球；哪项没成功下面状态栏会写明原因。",
@@ -418,15 +422,20 @@ public final class MainActivity extends Activity {
         col.addView(scaleRow(true, Prefs.dockScale(this)));
         col.addView(Ui.space(this, 16));
 
+        col.addView(Ui.text(this, "6. 应用清单（坞和悬浮球面板）", 13, Ui.DIM));
+        col.addView(appModeRow());
+        col.addView(Ui.space(this, 16));
+
         TextView note = Ui.text(this,
                 "说明\n"
-                        + "· 坞是普通 Activity，靠 setLaunchDisplayId 投到副屏；点图标把目标应用投到同一块屏，"
-                        + "全程 AOSP 公开 API，不需要 root / 系统签名。\n"
-                        + "· 关掉坞，副屏会回到底下原来那个界面。\n"
-                        + "· 副屏右侧那条侧栏属于 " + BAR_PKG + "（普通 APPLICATION_OVERLAY 窗口），"
-                        + "在上面第 3 节「副屏桌面」里用「隐藏侧栏 / 恢复侧栏」通过本机 adb 的 appops 开关。\n"
-                        + "· 目标屏幕、投放、应用列表筛选挪到了第三页「旧版投屏功能」。\n"
-                        + "· adb 通道只用在本机回环，不开端口、不连外网；密钥存在应用私有目录里。",
+                        + "· 应用坞：把常用应用投到副屏，点图标即在该屏打开；关掉坞，副屏回到原来的界面。\n"
+                        + "· 悬浮球：常驻副屏的半屏应用面板，可拖动位置、调节大小与透明度，支持全屏 / 小窗切换；点垃圾桶一键关闭副屏当前应用。\n"
+                        + "· 快捷操作：面板顶部提供返回、主页、全屏、杀进程等按钮。\n"
+                        + "· 权限获取：一键完成 USB 调试、悬浮窗、无障碍授权，并实时显示各项授权状态。\n"
+                        + "· 副屏桌面：一键隐藏或恢复副屏右侧栏。\n"
+                        + "· 应用清单：默认显示个人安装应用，也可自定义添加任意应用（含系统应用）。\n"
+                        + "· 界面缩放：主界面与副屏坞均可独立缩放，适配不同车型屏幕。\n"
+                        + "· 感谢工控人家对本项目的技术指导。",
                 11, Ui.DIM);
         note.setLineSpacing(Ui.dp(this, 3), 1f);
         col.addView(note);
@@ -470,16 +479,14 @@ public final class MainActivity extends Activity {
         col.addView(row1);
         col.addView(Ui.space(this, 16));
 
-        col.addView(Ui.text(this, "3. 应用列表筛选", 13, Ui.DIM));
-        col.addView(filterRow(Prefs.filterMode(this)));
-        TextView filterNote = Ui.text(this,
-                "「仅第三方」只列你自己装的；「含自带」再放回分区里的非厂商应用"
-                        + "（QQ音乐、哔哩哔哩这种 tencent/bili 包名的，装在哪个分区都会出来）；"
-                        + "「全部」连 com.android.* / com.leapmotor.* 这类系统组件一起列出。",
+        col.addView(Ui.text(this, "3. 应用清单", 13, Ui.DIM));
+        TextView listNote = Ui.text(this,
+                "坞和悬浮球面板固定只显示个人安装的应用（不再提供三档筛选）。"
+                        + "想自由挑选、包括系统区的应用，到第一页「应用清单」切成「自定义添加」。",
                 11, Ui.DIM);
-        filterNote.setLineSpacing(Ui.dp(this, 3), 1f);
-        filterNote.setPadding(0, Ui.dp(this, 6), 0, 0);
-        col.addView(filterNote);
+        listNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        listNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        col.addView(listNote);
         col.addView(Ui.space(this, 16));
     }
 
@@ -579,7 +586,7 @@ public final class MainActivity extends Activity {
             ov = Settings.canDrawOverlays(this);
         } catch (Throwable ignored) {
         }
-        boolean usb = LocalAdb.persistedSaved(this);
+        boolean usb = LocalAdb.persistedSaved(this) || LocalAdb.channelAlive();
         boolean a11y = NavService.enabled(this);
         permState.setText((ov ? "悬浮窗✓" : "悬浮窗✗")
                 + " " + (usb ? "USB✓" : "USB✗")
@@ -774,6 +781,9 @@ public final class MainActivity extends Activity {
 
                 @Override
                 public void onFilter() {
+                    if (Prefs.appMode(MainActivity.this) == 1) {
+                        return;
+                    }
                     int next = (Prefs.filterMode(MainActivity.this) + 1) % 3;
                     Prefs.setFilterMode(MainActivity.this, next);
                     DockView v = holder[0];
@@ -790,21 +800,32 @@ public final class MainActivity extends Activity {
 
                 @Override
                 public void onHome() {
-                    String err = NavService.home(MainActivity.this, id);
-                    if (err != null) {
-                        toast(err);
-                    }
+                    new Thread(new Runnable() {
+                        @Override
+                        public void run() {
+                            final String err = NavService.home(MainActivity.this, id);
+                            if (err != null) {
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        toast(err);
+                                    }
+                                });
+                            }
+                        }
+                    }).start();
                 }
             });
             holder[0] = dv;
             dv.setFilterMode(Prefs.filterMode(this));
+            dv.setCustomMode(Prefs.appMode(this) == 1);
             Ui.setScale(Prefs.scale(this));
             pres.setContentView(dv);
             pres.show();
             try {
-                android.view.Window w = pres.getWindow();
+                Window w = pres.getWindow();
                 if (w != null) {
-                    w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Ui.BG));
+                    w.setBackgroundDrawable(new ColorDrawable(Ui.BG));
                     w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT);
                     w.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN
@@ -1154,6 +1175,23 @@ public final class MainActivity extends Activity {
                 setBar(false);
             }
         }, "把 " + NavService.PASSENGER_PKG + " 的 SYSTEM_ALERT_WINDOW 改回 allow，侧栏重新出现"));
+
+        LinearLayout killRow = new LinearLayout(this);
+        killRow.setOrientation(LinearLayout.HORIZONTAL);
+        killRow.setGravity(Gravity.CENTER_VERTICAL);
+        killRow.setPadding(0, Ui.dp(this, 5), 0, 0);
+        killRow.addView(Ui.button(this, "🗑 杀死副屏APP", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                killPassengerFlow();
+            }
+        }));
+        killState = Ui.text(this, "杀副屏当前前台应用（工控分屏同款：am force-stop）", 11, Ui.DIM);
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        klp.leftMargin = Ui.dp(this, 10);
+        killRow.addView(killState, klp);
+        col.addView(killRow);
         return col;
     }
 
@@ -1363,6 +1401,137 @@ public final class MainActivity extends Activity {
                 });
             }
         }, "rescue-adb").start();
+    }
+
+    // ---------------- 杀副屏当前应用（工控分屏同款） ----------------
+
+    /** 第一页「3. 副屏桌面」里的「杀死副屏APP」：先用工控分屏的办法查任务栈顶层包名，再 force-stop。 */
+    private void killPassengerFlow() {
+        final int d = rescueDisplay();
+        if (killState != null) {
+            killState.setText("正在查 display " + d + " 当前应用…");
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final NavService.KillTarget t = NavService.killProbe(MainActivity.this, d);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (t.err != null) {
+                            if (killState != null) {
+                                killState.setText(t.err);
+                            }
+                        } else if (t.system) {
+                            confirmKillSystem(t.pkg, d);
+                        } else {
+                            killExecute(t.pkg, d);
+                        }
+                    }
+                });
+            }
+        }, "kill-probe").start();
+    }
+
+    private void confirmKillSystem(final String pkg, final int d) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 26), Ui.dp(this, 24), Ui.dp(this, 26), Ui.dp(this, 22));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(Ui.dp(this, 18));
+        bg.setColor(0xFF161C24);
+        bg.setStroke(Ui.dp(this, 1), 0xFF2B3644);
+        box.setBackground(bg);
+
+        TextView title = Ui.text(this, "此应用为系统组件", 21, Ui.FG);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(title);
+
+        TextView msg = Ui.text(this, pkg + " 是系统组件，杀掉它可能会出现问题。\n\n仍然继续就杀了。", 17, Ui.FG);
+        msg.setLineSpacing(Ui.dp(this, 5), 1f);
+        msg.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 20));
+        box.addView(msg);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.END);
+
+        TextView cancel = Ui.text(this, "取消", 16, Ui.FG);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12));
+        GradientDrawable cg = new GradientDrawable();
+        cg.setCornerRadius(Ui.dp(this, 12));
+        cg.setColor(0xFF1B222C);
+        cancel.setBackground(cg);
+        cancel.setClickable(true);
+        cancel.setFocusable(true);
+        btns.addView(cancel);
+
+        TextView ok = Ui.text(this, "仍然杀掉", 16, Ui.ON_ACCENT);
+        ok.setGravity(Gravity.CENTER);
+        ok.setTypeface(Typeface.DEFAULT_BOLD);
+        ok.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12));
+        GradientDrawable og = new GradientDrawable();
+        og.setCornerRadius(Ui.dp(this, 12));
+        og.setColor(Ui.ACCENT);
+        ok.setBackground(og);
+        ok.setClickable(true);
+        ok.setFocusable(true);
+        LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        okLp.leftMargin = Ui.dp(this, 12);
+        btns.addView(ok, okLp);
+        box.addView(btns);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this).setView(box).create();
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+                if (killState != null) {
+                    killState.setText("已取消。");
+                }
+            }
+        });
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+                killExecute(pkg, d);
+            }
+        });
+        dlg.show();
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.86f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void killExecute(final String pkg, final int d) {
+        if (killState != null) {
+            killState.setText("正在杀 " + pkg + " …");
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String err = NavService.killPassenger(MainActivity.this, d, pkg);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (killState == null) {
+                            return;
+                        }
+                        if (err == null) {
+                            killState.setText("已杀掉 " + pkg + "（display " + d + "）。");
+                        } else {
+                            killState.setText("没杀掉 " + pkg + "：\n" + err);
+                        }
+                    }
+                });
+            }
+        }, "kill-adb").start();
     }
 
     /** 面板打开时的默认大小：小窗（半屏）/ 全屏。只是点开那一刻的初始状态，面板里还能切换。 */
@@ -1580,34 +1749,6 @@ public final class MainActivity extends Activity {
         return row;
     }
 
-    private View filterRow(int cur) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, Ui.dp(this, 6), 0, 0);
-        int[] modes = new int[]{
-                Prefs.FILTER_USER_ONLY, Prefs.FILTER_NO_ROM, Prefs.FILTER_ALL};
-        for (final int m : modes) {
-            TextView chip = Ui.chip(this, DockView.FILTER_LABELS[m], cur == m,
-                    new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            applyFilter(m);
-                        }
-                    });
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            clp.rightMargin = Ui.dp(this, 10);
-            row.addView(chip, clp);
-        }
-        return row;
-    }
-
-    private void applyFilter(int mode) {
-        Prefs.setFilterMode(this, mode);
-        restartDock();
-    }
-
     private void applyMainScale(float s) {
         Prefs.setScale(this, s);
         recreate();
@@ -1616,6 +1757,297 @@ public final class MainActivity extends Activity {
     private void applyDockScale(float s) {
         Prefs.setDockScale(this, s);
         restartDock();
+    }
+
+    // ---------------- 应用清单：个人应用 / 自定义添加 ----------------
+
+    private View appModeRow() {
+        final int mode = Prefs.appMode(this);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(0, Ui.dp(this, 6), 0, 0);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(Ui.chip(this, "个人应用", mode == 0, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setAppModeAndRefresh(0);
+            }
+        }));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = Ui.dp(this, 8);
+        row.addView(Ui.chip(this, "自定义添加", mode == 1, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // 直接进选择器，不再先切模式触发一次重新投放、要再点一次才弹窗。
+                // 选中后点「保存」时才切到自定义模式并重新投放一次。
+                showAppPicker();
+            }
+        }), lp);
+        col.addView(row);
+
+        TextView note = Ui.text(this, mode == 0
+                        ? "坞和悬浮球面板固定显示个人安装的应用（车机预装、系统组件不显示）。"
+                        : "坞和悬浮球面板只显示勾选的应用（含系统区）。点「自定义添加」进选择器。",
+                11, Ui.DIM);
+        note.setPadding(0, Ui.dp(this, 6), 0, 0);
+        col.addView(note);
+
+        if (mode == 1) {
+            TextView pick = Ui.button(this, "选择应用（当前 " + Prefs.customApps(this).size() + " 个）",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            showAppPicker();
+                        }
+                    });
+            pick.setPadding(0, Ui.dp(this, 4), 0, 0);
+            col.addView(pick);
+        }
+        return col;
+    }
+
+    private void setAppModeAndRefresh(int mode) {
+        Prefs.setAppMode(this, mode);
+        notifyDockReload();
+        // 只重建主界面刷选中态，不重新投屏：副屏上正在用的应用不被打断
+        recreate();
+    }
+
+    /**
+     * 应用清单 / 显示模式变了：通知副屏的坞和服务里的面板就地重载，不关掉重投。
+     * 关掉重投会重新走一次投放流程（副屏闪一下 / 抢掉正在用的应用），选个应用不需要这样。
+     */
+    private void notifyDockReload() {
+        try {
+            sendBroadcast(new Intent(DockActivity.ACTION_RELOAD).setPackage(getPackageName()));
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (FloatBallService.isRunning()) {
+                Intent i = new Intent(this, FloatBallService.class);
+                i.setAction(FloatBallService.ACTION_REFRESH);
+                startService(i);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void showAppPicker() {
+        toast("正在读取应用列表…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final AppListLoader.Result r = AppListLoader.load(
+                        getApplicationContext(), Prefs.FILTER_ALL);
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        showAppPickerDialog(r.apps);
+                    }
+                });
+            }
+        }, "picker-load").start();
+    }
+
+    private void showAppPickerDialog(final List<AppEntry> all) {
+        final LinkedHashSet<String> picked = new LinkedHashSet<String>(Prefs.customApps(this));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 16));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(Ui.dp(this, 18));
+        bg.setColor(0xFF161C24);
+        bg.setStroke(Ui.dp(this, 1), 0xFF2B3644);
+        box.setBackground(bg);
+
+        TextView title = Ui.text(this, "选择加入坞的应用", 19, Ui.FG);
+        box.addView(title);
+        final TextView count = Ui.text(this, "已选 " + picked.size() + " 个", 12, Ui.DIM);
+        count.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
+        box.addView(count);
+
+        final EditText search = new EditText(this);
+        search.setHint("搜索应用名或包名");
+        search.setSingleLine(true);
+        search.setTextSize(14);
+        search.setTextColor(Ui.FG);
+        search.setHintTextColor(Ui.DIM);
+        GradientDrawable sbg = new GradientDrawable();
+        sbg.setCornerRadius(Ui.dp(this, 10));
+        sbg.setColor(0xFF1B222C);
+        search.setBackground(sbg);
+        search.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        box.addView(search);
+
+        final LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(listBox);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 400));
+        slp.topMargin = Ui.dp(this, 10);
+        box.addView(scroll, slp);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.END);
+        btns.setPadding(0, Ui.dp(this, 12), 0, 0);
+
+        TextView cancel = Ui.text(this, "取消", 16, Ui.FG);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12));
+        GradientDrawable cg = new GradientDrawable();
+        cg.setCornerRadius(Ui.dp(this, 12));
+        cg.setColor(0xFF1B222C);
+        cancel.setBackground(cg);
+        cancel.setClickable(true);
+        btns.addView(cancel);
+
+        TextView save = Ui.text(this, "保存", 16, Ui.ON_ACCENT);
+        save.setGravity(Gravity.CENTER);
+        save.setTypeface(Typeface.DEFAULT_BOLD);
+        save.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12));
+        GradientDrawable sg = new GradientDrawable();
+        sg.setCornerRadius(Ui.dp(this, 12));
+        sg.setColor(Ui.ACCENT);
+        save.setBackground(sg);
+        save.setClickable(true);
+        LinearLayout.LayoutParams savlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        savlp.leftMargin = Ui.dp(this, 12);
+        btns.addView(save, savlp);
+        box.addView(btns);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this).setView(box).create();
+        // Java 里匿名 Runnable 内递归调用自身：用一个长度 1 的数组持有引用
+        final Runnable[] renderRef = new Runnable[1];
+        renderRef[0] = new Runnable() {
+            @Override
+            public void run() {
+                listBox.removeAllViews();
+                String q = search.getText().toString().trim().toLowerCase(Locale.US);
+                int shown = 0;
+                for (final AppEntry e : all) {
+                    String label = e.label == null ? "" : e.label.toLowerCase(Locale.US);
+                    String pkg = e.pkg == null ? "" : e.pkg.toLowerCase(Locale.US);
+                    if (q.length() > 0 && !label.contains(q) && !pkg.contains(q)) {
+                        continue;
+                    }
+                    shown++;
+                    final boolean on = picked.contains(e.pkg);
+                    LinearLayout row = new LinearLayout(MainActivity.this);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(Ui.dp(MainActivity.this, 8), Ui.dp(MainActivity.this, 6), 0,
+                            Ui.dp(MainActivity.this, 6));
+                    row.setClickable(true);
+                    row.setBackground(Ui.ripple(MainActivity.this));
+
+                    TextView mark = Ui.text(MainActivity.this, on ? "✓" : "＋", 16,
+                            on ? Ui.ACCENT : Ui.DIM);
+                    mark.setGravity(Gravity.CENTER);
+                    mark.setMinWidth(Ui.dp(MainActivity.this, 26));
+                    row.addView(mark);
+
+                    if (e.icon != null) {
+                        ImageView iv = new ImageView(MainActivity.this);
+                        iv.setImageDrawable(e.icon);
+                        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                                Ui.dp(MainActivity.this, 34), Ui.dp(MainActivity.this, 34));
+                        ilp.leftMargin = Ui.dp(MainActivity.this, 6);
+                        iv.setLayoutParams(ilp);
+                        row.addView(iv);
+                    }
+
+                    LinearLayout texts = new LinearLayout(MainActivity.this);
+                    texts.setOrientation(LinearLayout.VERTICAL);
+                    LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    tlp.leftMargin = Ui.dp(MainActivity.this, 10);
+                    texts.setLayoutParams(tlp);
+                    texts.addView(Ui.text(MainActivity.this, e.label, 15, Ui.FG));
+                    String sub = e.pkg + (e.fromSystem ? "  ·  " + AppListLoader.kindText(e.sourceDir) : "");
+                    texts.addView(Ui.text(MainActivity.this, sub, 10, Ui.DIM));
+                    row.addView(texts);
+
+                    row.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (picked.contains(e.pkg)) {
+                                picked.remove(e.pkg);
+                            } else {
+                                picked.add(e.pkg);
+                            }
+                            count.setText("已选 " + picked.size() + " 个");
+                            renderRef[0].run();
+                        }
+                    });
+                    listBox.addView(row);
+                }
+                if (shown == 0) {
+                    listBox.addView(Ui.text(MainActivity.this, "没匹配的应用", 13, Ui.DIM));
+                }
+            }
+        };
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                renderRef[0].run();
+            }
+        });
+        renderRef[0].run();
+
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+                List<String> ordered = new ArrayList<String>();
+                for (String old : Prefs.customApps(MainActivity.this)) {
+                    if (picked.contains(old)) {
+                        ordered.add(old);
+                    }
+                }
+                for (AppEntry e : all) {
+                    if (picked.contains(e.pkg) && !ordered.contains(e.pkg)) {
+                        ordered.add(e.pkg);
+                    }
+                }
+                Prefs.setCustomApps(MainActivity.this, ordered);
+                if (Prefs.appMode(MainActivity.this) != 1) {
+                    Prefs.setAppMode(MainActivity.this, 1);
+                }
+                notifyDockReload();
+                // 原先是 restartDock()：会关掉坞再自动投放一次，表现为「点确定又投屏了一次」。
+                // 现在只重建主界面刷一下选择状态，副屏上的坞 / 面板就地换清单，不再重投。
+                recreate();
+            }
+        });
+        dlg.show();
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     /** 关掉当前坞，重建界面（刷新选中态），再自动重新投放一次。 */
@@ -1635,8 +2067,8 @@ public final class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final AppListLoader.Result r = AppListLoader.load(
-                        getApplicationContext(), Prefs.filterMode(getApplicationContext()));
+                final AppListLoader.Result r = AppListLoader.loadForDock(
+                        getApplicationContext());
                 main.post(new Runnable() {
                     @Override
                     public void run() {
@@ -1678,20 +2110,30 @@ public final class MainActivity extends Activity {
             @Override
             public void run() {
                 final Context ctx = getApplicationContext();
-                final boolean usb = LocalAdb.persistNow(ctx);
-                // 先确认 USB 永久授权，再用已通的 adb 通道开悬浮窗和无障碍
-                final String ovErr = usb ? grantOverlay(ctx) : "adb 通道没通，跳过";
-                final String a11yErr = usb ? grantA11y(ctx) : "adb 通道没通，跳过";
+                // 先真跑一条命令，确认 adb 通道已授权（弹窗点了允许就算通）。
+                // 不能拿「有没有写进 adb_keys」当通道是否可用的判据：有的 ROM 不让 shell 写
+                // /data/misc/adb/adb_keys，persistNow 会一直返回 false，但通道其实好好的，
+                // 之前就因此把后面的悬浮窗 / 无障碍全跳过了，再点按钮也没用。
+                LocalAdb.Result probe = LocalAdb.shell(ctx, "echo __c11dock_probe__");
+                final boolean channel = probe.ok;
+                final boolean persisted = channel && LocalAdb.persistNow(ctx);
+                final String ovErr = channel ? grantOverlay(ctx) : "adb 通道不通，跳过";
+                final String a11yErr = channel ? grantA11y(ctx) : "adb 通道不通，跳过";
                 main.post(new Runnable() {
                     @Override
                     public void run() {
                         refreshPermState();
                         StringBuilder sb = new StringBuilder("获取USB调试权限结果：\n");
-                        sb.append(usb ? "· USB 调试：已永久授权（公钥在 adb_keys，重启免弹窗）"
-                                : "· USB 调试：未完成（弹窗没点允许，或这台 ROM 不让写 adb_keys）");
+                        if (persisted) {
+                            sb.append("· USB 调试：已永久授权（公钥在 adb_keys，重启免弹窗）");
+                        } else if (channel) {
+                            sb.append("· USB 调试：已授权本次连接（弹窗已允许；本机 ROM 不让写 adb_keys，重启车机后再点一次允许即可）");
+                        } else {
+                            sb.append("· USB 调试：未完成（弹窗没点允许，或这台车机的无线调试没开）");
+                        }
                         sb.append("\n· 悬浮窗：").append(ovErr == null ? "已授权" : "未完成（" + ovErr + "）");
                         sb.append("\n· 无障碍：").append(a11yErr == null ? "已开启" : "未完成（" + a11yErr + "）");
-                        if (usb && ovErr == null && a11yErr == null) {
+                        if (channel && ovErr == null && a11yErr == null) {
                             sb.append("\n\n三项都好了，回上面「1. 悬浮球」点「开启」就能用。");
                         }
                         status.setText(sb.toString());

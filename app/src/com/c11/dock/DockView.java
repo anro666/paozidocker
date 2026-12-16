@@ -52,6 +52,14 @@ public final class DockView extends LinearLayout {
 
         default void onToggleFullscreen() {
         }
+
+        /** 只有悬浮球面板（overlay 压在目标应用上面）才有「杀进程」图标。 */
+        default boolean supportsKill() {
+            return false;
+        }
+
+        default void onKill() {
+        }
     }
 
     public static final String[] FILTER_LABELS = {"仅第三方", "含自带", "全部"};
@@ -151,6 +159,18 @@ public final class DockView extends LinearLayout {
             }
         }));
 
+        // 悬浮球面板：功能框里加一个「杀进程」图标（垃圾桶），点一下杀掉那块屏当前应用
+        if (cb != null && cb.supportsKill()) {
+            header.addView(iconImage(R.drawable.ic_trash, "杀进程", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (DockView.this.cb != null) {
+                        DockView.this.cb.onKill();
+                    }
+                }
+            }));
+        }
+
         filterBtn = headButton(filterText(Prefs.filterMode(ctx)), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -224,6 +244,11 @@ public final class DockView extends LinearLayout {
 
     public void setFilterMode(int mode) {
         filterBtn.setText(filterText(mode));
+    }
+
+    /** 自定义清单模式没有「筛选」档位可切，直接把这个按钮藏掉，给功能框腾位置。 */
+    public void setCustomMode(boolean custom) {
+        filterBtn.setVisibility(custom ? View.GONE : View.VISIBLE);
     }
 
     public void setFooter(String s) {

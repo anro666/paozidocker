@@ -227,4 +227,90 @@ public final class AppListLoader {
         String s = k == KIND_USER ? "用户安装" : (k == KIND_OEM ? "车机预装" : "ROM 组件");
         return s + "  " + sourceDirOf(ctx.getPackageManager(), pkg);
     }
+
+    /** 坞 / 悬浮球面板实际用的清单：按设置走「个人应用」或「自定义勾选」。 */
+    public static Result loadForDock(Context ctx) {
+        if (Prefs.appMode(ctx) == 1) {
+            return loadCustom(ctx, Prefs.customApps(ctx));
+        }
+        return load(ctx, Prefs.FILTER_USER_ONLY);
+    }
+
+    /**
+     * 自定义清单：按用户勾选的包名逐个解析图标 / 名称，原样保留勾选顺序。
+     * 没有 launcher 入口的系统组件也尽量用 ApplicationInfo 兜底显示（拿不到就不显示）。
+     */
+    public static Result loadCustom(Context ctx, List<String> pkgs) {
+        PackageManager pm = ctx.getPackageManager();
+        String self = ctx.getPackageName();
+        List<AppEntry> out = new ArrayList<AppEntry>();
+        int shownSystem = 0;
+        if (pkgs == null) {
+            return new Result(out, 0, 0);
+        }
+        for (String pkg : pkgs) {
+            if (pkg == null || pkg.length() == 0 || self.equals(pkg)) {
+                continue;
+            }
+            String src = sourceDirOf(pm, pkg);
+            boolean sys = kindOf(src) != KIND_USER;
+            if (sys) {
+                shownSystem++;
+            }
+            ResolveInfo ri = null;
+            try {
+                Intent main = new Intent(Intent.ACTION_MAIN, null);
+                main.addCategory(Intent.CATEGORY_LAUNCHER);
+                main.setPackage(pkg);
+                List<ResolveInfo> list = pm.queryIntentActivities(main, 0);
+                if (list != null && !list.isEmpty()) {
+                    ri = list.get(0);
+                }
+            } catch (Throwable ignored) {
+            }
+            if (ri != null && ri.activityInfo != null) {
+                CharSequence label;
+                try {
+                    label = ri.loadLabel(pm);
+                } catch (Throwable t) {
+                    label = null;
+                }
+                String name = label == null ? pkg : label.toString().trim();
+                if (name.length() == 0) {
+                    name = pkg;
+                }
+                android.graphics.drawable.Drawable icon;
+                try {
+                    icon = ri.loadIcon(pm);
+                } catch (Throwable t) {
+                    icon = null;
+                }
+                out.add(new AppEntry(name, pkg, ri.activityInfo.name, icon, sys, src));
+                continue;
+            }
+            try {
+                ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                CharSequence label;
+                try {
+                    label = pm.getApplicationLabel(ai);
+                } catch (Throwable t) {
+                    label = null;
+                }
+                String name = label == null ? pkg : label.toString().trim();
+                if (name.length() == 0) {
+                    name = pkg;
+                }
+                android.graphics.drawable.Drawable icon;
+                try {
+                    icon = ai.loadIcon(pm);
+                } catch (Throwable t) {
+                    icon = null;
+                }
+                out.add(new AppEntry(name, pkg, null, icon, sys, src));
+            } catch (Throwable ignored) {
+                // 包已经卸载了，跳过
+            }
+        }
+        return new Result(out, 0, shownSystem);
+    }
 }

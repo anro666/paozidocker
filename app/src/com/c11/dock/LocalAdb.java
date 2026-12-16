@@ -66,38 +66,9 @@ final class LocalAdb {
     private static final String K_PERSISTED = "persisted";
     /** 每个进程第一次通道握手成功后自动试写一次 adb_keys，只试一次。 */
     private static boolean persistChecked = false;
+    /** 本进程里 adb 通道是否已经真正跑通过一条命令（= 车机已经授权过这把钥匙）。 */
+    private static volatile boolean channelOk = false;
 
-    /**
-     * 1.39/1.40 测试用固定密钥：由本机新生成的 RSA-2048（不是从 TriSplit 解出来的那把）。
-     * 注意 FIXED_PRIV_B64 必须是 PKCS#8 DER（openssl pkcs8 -topk8 -nocrypt）的 base64，
-     * 不能是 PKCS#1（openssl genpkey 直接出的 DER 有时是 PKCS#1，Android KeyFactory 解析
-     * 会失败/异常，导致握手签名验不过，adbd 每次都弹授权框）。
-     * 公钥已在车机 /data/misc/adb/adb_keys（c11dock@c11，alwaysAllow）；签名验过后重启免弹窗。
-     */
-    private static final String FIXED_PRIV_B64 =
-            "MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCjFnqYGb0KU80ImXJetQL6vXFyjPAPt57raNVR+cwlHvOCWtCr"
-            + "IFy6wcaa9F/beWRI1tLqqS6SwZK/SAv11e576eSOXNsXdvZUMKHj+HIAiMqpjRMqdNiykljQ15W43sqvo35LhTzMfPSNXGTlwqn8"
-            + "twRavXqUQlFu7s4af+fiDrsnLTphKp15a+dmI7dRSn+YBAZd00Iea+/ph8Wp9h3Tznf4DbJYq8zSegSVnYuCWNh8ntaj9hQ69i0g"
-            + "cQeu9R80LE+BdOh9DQj4KzMMlxsS7rSkVA1pkN5snVBqQ5K9wvEWzUescrUfV/PRkFZm11yj+eQV3EUmQRzqSwPPc0jtAgMBAAEC"
-            + "ggEAD7r/OysflHhUMMdzarzx5+zpUH+70TN7kcBMWlPwtwayI5L0r2gRM0OCj3d3xLJQrasbr/exxTg3mj/URRnyUiOgYINTVjZd"
-            + "+LpLuzK/dQ68rlFfSMgsqKWJPI4Dl0/VMM8uKas7aIvuHxgLQWAfFLMzqWu/GYxmBDNNHO0H/3VKg/PMSqvVhrLEqmEI1Rdkpnum"
-            + "6jn8G0udse/Z/AMtLEu36LpsBTtvjWreF8Wg74DT25FT3ByDW5hjTz1FlQ+wwveW+r7aN88VgwXliMw6U/mdFqoZN82DvZNC41+Q"
-            + "wPhjeQyENMLF4AnPrWHlBs7duFJ+KMHY4VgA8qTJ9uxFrwKBgQDfZyx6GNaAMeTPXmD4tNsYY+0tmfG6jfhMIUlYoOPoqGxz5d/i"
-            + "pdWYvxe7vSE23z9b/hjfd7tat7eRVqJgfyoDBMlu2R0/AjuA4WLRR4GY96/roqQoWjIVTBaduzeuFRMcRuNKEvL8UIHXclUphlkF"
-            + "kz1X0B3WjT83tsy+KXtaBwKBgQC64lYq7mO7AnufS7djcvO4drNEK7fFTeRwcd4qVSgDLQHXT4xhWftaVP97LdODr7dXSv+QTmgg"
-            + "0p5pEUhs9hz63GuChcnKeZyPMz2HNNkOSkYd5j37kqSovcBgcGTVdFyZGr0ScurVZzPZ1YPJsGoib0U92JXW4FhkKyYwRuwYawKB"
-            + "gCbWJ8w9/yQgCFfoX1E9F42A6Z1w0q4Muip56udGaPhsNxZa0vXywFQifDy930VLwBb88FQA24gkwfu5JNdDpAkMTvw/MC9g8vkv"
-            + "tV8OYEA4ZtO+3WzKaUR8ir326vIPZdgXlrGs46LrV/cdQCLM4TLv6s0WN+mxelj0JVm1mmUHAoGACXYoEqhbGD6574iv0jMhr7ci"
-            + "wFLOTQjyhdbd/pqtGewPac03OD6MATjIbn4VdVdSGvNLGQ0/LFo9duhPGGUldnXuY39Ohhe+G2nmtY+xZY3RGvZrMO9tsrVYpglK"
-            + "sZvgjEfURrjWttMwxtiOgYmS9gdYJBdxDp3xG7Erj8onbd0CgYB8tIVfPyuI1OrqiwMGblSW+MX10e1x2FgN86I69K2/eSiZ4IxQ"
-            + "nxdZs/fF3cupcUxE5G/zt/EBEngUVudVA7Nq/GE0GwOpzNuJx1cyOZcPuDi5YEVhpyrmEWwGLM7ta+/HliWHF37RX/+cmn4OWJUe"
-            + "UPf+e5xyg68gaisR8qoH1g==";
-
-    private static final String FIXED_PUB_B64 =
-            "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoxZ6mBm9ClPNCJlyXrUC+r1xcozwD7ee62jVUfnMJR7zglrQqyBcusHG"
-            + "mvRf23lkSNbS6qkuksGSv0gL9dXue+nkjlzbF3b2VDCh4/hyAIjKqY0TKnTYspJY0NeVuN7Kr6N+S4U8zHz0jVxk5cKp/LcEWr16"
-            + "lEJRbu7OGn/n4g67Jy06YSqdeWvnZiO3UUp/mAQGXdNCHmvv6YfFqfYd0853+A2yWKvM0noElZ2LgljYfJ7Wo/YUOvYtIHEHrvUf"
-            + "NCxPgXTofQ0I+CszDJcbEu60pFQNaZDebJ1QakOSvcLxFs1HrHK1H1fz0ZBWZtdco/nkFdxFJkEc6ksDz3NI7QIDAQAB";
 
     /** 一条通道只留一份，命令串行跑。 */
     private static final Object LOCK = new Object();
@@ -140,6 +111,7 @@ final class LocalAdb {
                     }
                     String text = s.exec(cmd);
                     if (text != null) {
+                        channelOk = true;
                         // 通道已经通了，顺手把公钥写进 adb_keys（同一条已授权通道，不会再弹窗）
                         maybePersist(ctx, s);
                         return new Result(true, text.trim());
@@ -150,9 +122,11 @@ final class LocalAdb {
                     lastWhy = "adb 通道在命令执行中断开";
                 } catch (AdbError e) {
                     session = null;
+                    channelOk = false;
                     return new Result(false, e.getMessage());
                 } catch (ConnectException e) {
                     session = null;
+                    channelOk = false;
                     return new Result(false, "连不上 127.0.0.1:" + DEFAULT_PORT
                             + "\n车机的无线调试没开。到工程模式里把「无线 adb」打开一次，"
                             + "或者用手机连一下车机再回来。");
@@ -161,6 +135,7 @@ final class LocalAdb {
                     if (s != null) {
                         s.close();
                     }
+                    channelOk = false;
                     return new Result(false, "等车机授权超时。\n"
                             + "看主屏有没有弹「允许 USB 调试吗」——点「允许」就行；"
                             + "没弹窗就是无线调试没开。");
@@ -169,9 +144,11 @@ final class LocalAdb {
                     if (s != null) {
                         s.close();
                     }
+                    channelOk = false;
                     return new Result(false, "adb 通道出错：" + t);
                 }
             }
+            channelOk = false;
             return new Result(false, lastWhy == null ? "adb 通道不可用" : lastWhy);
         }
     }
@@ -288,6 +265,11 @@ final class LocalAdb {
                 ByteArrayOutputStream buf = new ByteArrayOutputStream();
                 while (true) {
                     Msg m = read(in);
+                    // 复用的连接上会先收到上一条子流迟到的 OKAY/CLSE（arg1 是客户端流 id）。
+                    // 只认自己这条流，否则会把旧命令的残留输出当成这次的结果，导致 am stack list 读到空/串台。
+                    if (m.arg1 != id) {
+                        continue;
+                    }
                     if (m.cmd == A_WRTE) {
                         buf.write(m.data, 0, m.data.length);
                         send(out, A_OKAY, id, m.arg0, null);
@@ -393,18 +375,11 @@ final class LocalAdb {
     // ---------------- 密钥 ----------------
 
     private static KeyPair keyPair(Context ctx) throws Exception {
-        // 优先用内置固定密钥（1.39 新生成的独立密钥，公钥尚未写入车机 adb_keys）：
-        // 首次连接会触发一次「允许 USB 调试吗」，勾「一律允许」后 adbd 会把它写进 adb_keys，
-        // 之后重启 / 重装 / 清数据都免弹窗。用来实测新车上装 App 的首次授权 + 永久化流程。
-        try {
-            KeyFactory kf = KeyFactory.getInstance("RSA");
-            RSAPrivateKey priv = (RSAPrivateKey) kf.generatePrivate(
-                    new PKCS8EncodedKeySpec(Base64.decode(FIXED_PRIV_B64, Base64.NO_WRAP)));
-            RSAPublicKey pub = (RSAPublicKey) kf.generatePublic(
-                    new X509EncodedKeySpec(Base64.decode(FIXED_PUB_B64, Base64.NO_WRAP)));
-            return new KeyPair(pub, priv);
-        } catch (Throwable ignored) {
-            // 理论上不会发生；失败再退回原来的随机密钥逻辑
+        // 1.51 起固定密钥放进 assets/adbkey(+.pub)：同一把钥匙在所有安装 / 重装 / 清数据后都一样，
+        // 车机 adb_keys 里授权一次就一直认（之前写死在代码里的那把已废弃）。
+        KeyPair asset = assetKeyPair(ctx);
+        if (asset != null) {
+            return asset;
         }
         SharedPreferences sp = ctx.getApplicationContext()
                 .getSharedPreferences(SP, Context.MODE_PRIVATE);
@@ -430,6 +405,46 @@ final class LocalAdb {
                 .putString(K_PUB, Base64.encodeToString(kp.getPublic().getEncoded(), Base64.NO_WRAP))
                 .apply();
         return kp;
+    }
+
+    /** 从 assets 里读固定密钥（PKCS#8 私钥 + X.509 公钥），没有就返回 null 走 SharedPreferences。 */
+    private static KeyPair assetKeyPair(Context ctx) {
+        byte[] priv = readAsset(ctx, "adbkey");
+        byte[] pub = readAsset(ctx, "adbkey.pub");
+        if (priv == null || pub == null) {
+            return null;
+        }
+        try {
+            KeyFactory kf = KeyFactory.getInstance("RSA");
+            return new KeyPair(
+                    (RSAPublicKey) kf.generatePublic(new X509EncodedKeySpec(pub)),
+                    (RSAPrivateKey) kf.generatePrivate(new PKCS8EncodedKeySpec(priv)));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static byte[] readAsset(Context ctx, String name) {
+        InputStream in = null;
+        try {
+            in = ctx.getApplicationContext().getAssets().open(name);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                }
+            }
+        }
     }
 
     private static int knownVariant(Context ctx) {
@@ -558,6 +573,15 @@ final class LocalAdb {
                 .getBoolean(K_PERSISTED, false);
     }
 
+    /**
+     * 本进程里 adb 通道是否已授权且跑通过命令。
+     * 有的 ROM 不让 shell 写 /data/misc/adb/adb_keys（persisted 一直是 false），
+     * 但「允许 USB 调试」点过以后通道本身是能用的 —— 判断权限不能只看 persisted。
+     */
+    static boolean channelAlive() {
+        return channelOk;
+    }
+
     private static void setPersisted(Context ctx, boolean ok) {
         ctx.getApplicationContext().getSharedPreferences(SP, Context.MODE_PRIVATE)
                 .edit().putBoolean(K_PERSISTED, ok).apply();
@@ -583,7 +607,7 @@ final class LocalAdb {
                 setPersisted(ctx, true);
                 return;
             }
-            s.exec("printf '\\n%s\\n' '" + key + "' >> /data/misc/adb/adb_keys 2>&1");
+            s.exec(persistCmd(key));
             String back = s.exec("cat /data/misc/adb/adb_keys");
             setPersisted(ctx, back != null && back.contains(b64));
         } catch (Throwable ignored) {
@@ -614,12 +638,26 @@ final class LocalAdb {
                 setPersisted(ctx, false);
                 return false;
             }
-            shell(ctx, "printf '\\n%s\\n' '" + key + "' >> /data/misc/adb/adb_keys 2>&1");
+            shell(ctx, persistCmd(key));
             Result back = shell(ctx, "cat /data/misc/adb/adb_keys");
             boolean ok = back.ok && back.output.contains(b64);
             setPersisted(ctx, ok);
             return ok;
         }
+    }
+
+    /**
+     * 把本应用公钥写进 adb_keys 的 shell 片段：先去掉旧的 c11dock@c11 行再追加，
+     * 文件本来没有也能新建；只有回到原文件重写成功才算数（写不进去就维持「仅本次会话有效」）。
+     */
+    private static String persistCmd(String key) {
+        return "T=/data/local/tmp/dk.$$; "
+                + "if [ -e /data/misc/adb/adb_keys ]; then "
+                + "grep -v 'c11dock@c11' /data/misc/adb/adb_keys > $T 2>/dev/null; RC=$?; "
+                + "else : > $T; RC=0; fi; "
+                + "printf '%s\\n' '" + key + "' >> $T; "
+                + "if [ $RC -le 1 ] && [ -s $T ]; then cat $T > /data/misc/adb/adb_keys; fi; "
+                + "rm -f $T";
     }
 
     /**
