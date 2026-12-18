@@ -230,10 +230,38 @@ public final class AppListLoader {
 
     /** 坞 / 悬浮球面板实际用的清单：按设置走「个人应用」或「自定义勾选」。 */
     public static Result loadForDock(Context ctx) {
-        if (Prefs.appMode(ctx) == 1) {
-            return loadCustom(ctx, Prefs.customApps(ctx));
+        Result r = Prefs.appMode(ctx) == 1
+                ? loadCustom(ctx, Prefs.customApps(ctx))
+                : load(ctx, Prefs.FILTER_USER_ONLY);
+        applyOrder(r.apps, Prefs.appOrder(ctx));
+        return r;
+    }
+
+    /**
+     * 按用户在坞里拖出来的顺序表重排：表里有的排前面（按表内顺序），没有的按原顺序接在后面。
+     * 坞、悬浮球面板、主界面三处共用同一份顺序（dock_app_order）。
+     */
+    public static void applyOrder(List<AppEntry> apps, List<String> order) {
+        if (apps == null || apps.size() < 2 || order == null || order.isEmpty()) {
+            return;
         }
-        return load(ctx, Prefs.FILTER_USER_ONLY);
+        final java.util.Map<String, Integer> idx = new java.util.HashMap<String, Integer>();
+        for (int i = 0; i < order.size(); i++) {
+            idx.put(order.get(i), i);
+        }
+        try {
+            java.util.Collections.sort(apps, new java.util.Comparator<AppEntry>() {
+                @Override
+                public int compare(AppEntry a, AppEntry b) {
+                    Integer ia = idx.get(a.pkg);
+                    Integer ib = idx.get(b.pkg);
+                    int va = ia == null ? Integer.MAX_VALUE : ia;
+                    int vb = ib == null ? Integer.MAX_VALUE : ib;
+                    return va - vb;
+                }
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     /**

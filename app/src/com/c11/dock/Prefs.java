@@ -90,20 +90,23 @@ public final class Prefs {
         sp(c).edit().putInt("ball_x", x).putInt("ball_y", y).apply();
     }
 
-    /** 悬浮球直径，直接用副屏像素，默认 128（720p 上大约一个拇指盖）。 */
+    /**
+     * 悬浮球直径，直接用副屏像素，默认 128（720p 上大约一个拇指盖）。
+     * 只能把球调小：下限 40（再小车机点不准），上限锁在默认值 128。
+     */
     public static int ballSize(Context c) {
         int v = sp(c).getInt("ball_size", 128);
-        return v < 64 ? 64 : (v > 280 ? 280 : v);
+        return v < 40 ? 40 : (v > 128 ? 128 : v);
     }
 
     public static void setBallSize(Context c, int px) {
         sp(c).edit().putInt("ball_size", px).apply();
     }
 
-    /** 悬浮球不透明度百分比，默认 100。 */
+    /** 悬浮球不透明度百分比，默认 100；下限 8%（几乎隐形但仍可点）。 */
     public static int ballAlpha(Context c) {
         int v = sp(c).getInt("ball_alpha", 100);
-        return v < 20 ? 20 : (v > 100 ? 100 : v);
+        return v < 8 ? 8 : (v > 100 ? 100 : v);
     }
 
     public static void setBallAlpha(Context c, int percent) {
@@ -147,10 +150,10 @@ public final class Prefs {
         sp(c).edit().putBoolean("auto_rescue", on).apply();
     }
 
-    /** 主界面左侧按钮上次停在哪一栏（0 投屏设置 / 1 悬浮球设置 / 2 旧版投屏功能 / 3 关于）。 */
+    /** 主界面左侧按钮上次停在哪一栏（0 投屏设置 / 1 悬浮球设置 / 2 关于）。 */
     public static int mainTab(Context c) {
         int v = sp(c).getInt("main_tab", 0);
-        return v < 0 || v > 3 ? 0 : v;
+        return v < 0 || v > 2 ? 0 : v;
     }
 
     public static void setMainTab(Context c, int v) {
@@ -252,5 +255,92 @@ public final class Prefs {
             }
         }
         sp(c).edit().putString("dock_custom_apps", sb.toString()).apply();
+    }
+
+    // ---------------- 方向盘控制 ----------------
+
+    /** 方控：不接管。 */
+    public static final int STEER_OFF = 0;
+    /** 方控：全部接管（主屏 / 副屏谁在放控谁）。 */
+    public static final int STEER_ALL = 1;
+    /** 方控：仅副屏（副屏在放才转发，副屏没放不抢主屏的控制权）。 */
+    public static final int STEER_PASSENGER = 2;
+
+    /** 零跑 2024 款方控广播：车机服务发出来的整车级广播。 */
+    public static final String STEER_ACTION = "com.leapmotor.steerwheelcontrol.media";
+
+    /** 方向盘控制模式，默认关闭。 */
+    public static int steerMode(Context c) {
+        int v = sp(c).getInt("steer_mode", STEER_OFF);
+        return (v == STEER_ALL || v == STEER_PASSENGER) ? v : STEER_OFF;
+    }
+
+    public static void setSteerMode(Context c, int mode) {
+        int v = (mode == STEER_ALL || mode == STEER_PASSENGER) ? mode : STEER_OFF;
+        sp(c).edit().putInt("steer_mode", v).apply();
+    }
+
+    // ---------------- 开机启动悬浮球 ----------------
+
+    /** 开机启动悬浮球：每次上电自动把悬浮球服务拉起来（和「悬浮球常驻」解耦）。 */
+    public static boolean bootFloat(Context c) {
+        return sp(c).getBoolean("boot_float", false);
+    }
+
+    public static void setBootFloat(Context c, boolean v) {
+        sp(c).edit().putBoolean("boot_float", v).apply();
+    }
+
+    // ---------------- 跟随地图启动 ----------------
+
+    /**
+     * 开机路径固定先等地图进程（车机开机必拉起，拿它当系统就绪的锚点），合并进
+     * 「开机启动悬浮球」开关，不再单独设置。
+     */
+
+    /** 地图进程包名列表（逗号分隔），命中任一即视为地图已启动。默认车机自带导航 com.leapmotor.autonavi。 */
+    public static String mapPkgs(Context c) {
+        String s = sp(c).getString("map_pkgs", "");
+        return s.length() == 0 ? "com.leapmotor.autonavi" : s;
+    }
+
+    // ---------------- 应用顺序（坞 / 面板 / 主界面共用） ----------------
+
+    /**
+     * 应用顺序表：包名有序列表。坞里长按拖动改顺序后写进来，
+     * 坞、悬浮球面板、主界面三处显示都按这份顺序排（清单里没有的包追加在末尾）。
+     */
+    public static List<String> appOrder(Context c) {
+        String raw = sp(c).getString("dock_app_order", "");
+        List<String> out = new ArrayList<String>();
+        if (raw != null) {
+            for (String line : raw.split("\n")) {
+                String p = line.trim();
+                if (p.length() > 0) {
+                    out.add(p);
+                }
+            }
+        }
+        return out;
+    }
+
+    public static void setAppOrder(Context c, List<String> pkgs) {
+        StringBuilder sb = new StringBuilder();
+        if (pkgs != null) {
+            for (String p : pkgs) {
+                if (p == null) {
+                    continue;
+                }
+                String t = p.trim();
+                if (t.length() == 0) {
+                    continue;
+                }
+                if (sb.length() > 0) {
+                    sb.append('\n');
+                }
+                sb.append(t);
+            }
+        }
+        sp(c).edit().putString("dock_app_order", sb.toString()).apply();
     }
 }

@@ -15,6 +15,8 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Toast;
 
+import java.util.List;
+
 /**
  * 跑在副屏（C11 上是 displayId 3）上的应用坞本体。
  * 整个 Activity 就是被 launchDisplayId 投到副屏的，所以它点图标时
@@ -161,12 +163,35 @@ public final class DockActivity extends Activity implements DockView.Callback {
                         if (r.hidden > 0) {
                             s.append("  ·  已隐藏 ").append(r.hidden).append(" 个");
                         }
-                        s.append("  ·  长按图标看它装在哪");
+                        s.append("  ·  长按拖动图标可排序");
                         dock.setFooter(s.toString());
                     }
                 });
             }
         }, "dock-load").start();
+    }
+
+    @Override
+    public boolean supportsReorder() {
+        return true;
+    }
+
+    /** 长按拖动改顺序：按新顺序写进 prefs，三处（坞 / 面板 / 主界面）共用，然后就地重载。 */
+    @Override
+    public void onReorder(int from, int to) {
+        List<AppEntry> cur = dock == null ? null : dock.apps();
+        if (cur == null || from < 0 || to < 0 || from >= cur.size() || to >= cur.size()) {
+            return;
+        }
+        List<AppEntry> next = new java.util.ArrayList<AppEntry>(cur);
+        AppEntry moved = next.remove(from);
+        next.add(to, moved);
+        List<String> order = new java.util.ArrayList<String>();
+        for (AppEntry e : next) {
+            order.add(e.pkg);
+        }
+        Prefs.setAppOrder(this, order);
+        reload();
     }
 
     @Override

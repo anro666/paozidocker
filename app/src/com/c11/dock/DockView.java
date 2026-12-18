@@ -60,6 +60,14 @@ public final class DockView extends LinearLayout {
 
         default void onKill() {
         }
+
+        /** 支持长按拖动排序时返回 true；从 from 格拖到 to 格松手时回调。 */
+        default boolean supportsReorder() {
+            return false;
+        }
+
+        default void onReorder(int from, int to) {
+        }
     }
 
     public static final String[] FILTER_LABELS = {"仅第三方", "含自带", "全部"};
@@ -312,6 +320,11 @@ public final class DockView extends LinearLayout {
 
     private List<AppEntry> lastApps;
 
+    /** 当前网格的应用列表（顺序即显示顺序），拖动排序的宿主用它推导新顺序。 */
+    public List<AppEntry> apps() {
+        return lastApps;
+    }
+
     public void setApps(List<AppEntry> apps) {
         lastApps = apps;
         // 一律推迟到布局结束后再建：刚 addView 进来的面板这时候还没有宽度，
@@ -417,13 +430,115 @@ public final class DockView extends LinearLayout {
         box.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
-                // 长按看这个应用到底装在哪，方便判断它是不是系统分区里的
+                // 支持排序的宿主：长按进入拖动，松手落到目标格改顺序；
+                // 不支持的老行为保留：长按看这个应用到底装在哪。
+                if (cb != null && cb.supportsReorder()) {
+                    startCellDrag(v);
+                    return true;
+                }
                 footer.setText(e.label + "  ·  " + AppListLoader.kindText(e.sourceDir)
                         + "  ·  " + e.component());
                 return true;
             }
         });
         return box;
+    }
+
+    // ---------------- 长按拖动排序（手动实现） ----------------
+    // 不用框架的 startDragAndDrop：车机 ROM（尤其多用户副屏）上 DragEvent 经常
+    // 根本发不出来，表现为「拖不动」。这里自己接管触摸：长按进拖动模式后，
+    // dispatchTouchEvent 吞掉后续所有事件，手指移到目标格高亮，松手落位。
+
+    private boolean dragActive = false;
+    private int dragFrom = -1;
+    private int dragTo = -1;
+    private View dragCell;
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (dragActive) {
+            handleDragTouch(ev);
+            return true;   // 拖动期间吞掉所有触摸，ScrollView / 其他格子都别抢
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    private void handleDragTouch(android.view.MotionEvent ev) {
+        int action = ev.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_UP
+                || action == android.view.MotionEvent.ACTION_CANCEL) {
+            finishDrag(action == android.view.MotionEvent.ACTION_UP);
+            return;
+        }
+        if (action != android.view.MotionEvent.ACTION_MOVE) {
+            return;
+        }
+        int hit = cellIndexUnder(ev.getX(), ev.getY());
+        if (hit < 0 || hit == dragTo) {
+            return;   // 指到了格子外面：保持上一个目标，手指稍微出界不丢落点
+        }
+        if (dragTo >= 0 && dragTo < grid.getChildCount() && grid.getChildAt(dragTo) != dragCell) {
+            grid.getChildAt(dragTo).setAlpha(1f);
+        }
+        dragTo = hit;
+        if (dragTo != dragFrom) {
+            grid.getChildAt(dragTo).setAlpha(0.45f);
+        }
+    }
+
+    /** 指针（DockView 本地坐标）落在哪个格子上，返回格子在 grid 里的下标。 */
+    private int cellIndexUnder(float x, float y) {
+        float gx = x - scroll.getLeft() - grid.getLeft();
+        float gy = y - scroll.getTop() - grid.getTop() + scroll.getScrollY();
+        for (int i = 0; i < grid.getChildCount(); i++) {
+            View c = grid.getChildAt(i);
+            if (gx >= c.getLeft() && gx < c.getRight()
+                    && gy >= c.getTop() && gy < c.getBottom()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void finishDrag(boolean commit) {
+        if (dragCell != null) {
+            dragCell.setScaleX(1f);
+            dragCell.setScaleY(1f);
+            dragCell.setAlpha(1f);
+        }
+        if (dragTo >= 0 && dragTo < grid.getChildCount()) {
+            View t = grid.getChildAt(dragTo);
+            if (t != dragCell) {
+                t.setAlpha(1f);
+            }
+        }
+        int from = dragFrom;
+        int to = dragTo;
+        dragActive = false;
+        dragFrom = -1;
+        dragTo = -1;
+        dragCell = null;
+        if (commit && cb != null && from >= 0 && to >= 0 && from != to) {
+            cb.onReorder(from, to);
+        }
+    }
+
+    /** 长按发起拖动：抬起这颗格子（放大 + 半透明），之后由 dispatchTouchEvent 接管。 */
+    private void startCellDrag(View cell) {
+        int idx = grid.indexOfChild(cell);
+        if (idx < 0) {
+            return;
+        }
+        dragActive = true;
+        dragFrom = idx;
+        dragTo = idx;
+        dragCell = cell;
+        cell.setScaleX(1.12f);
+        cell.setScaleY(1.12f);
+        cell.setAlpha(0.85f);
+        if (lastApps != null && idx < lastApps.size()) {
+            footer.setText("正在拖动「" + lastApps.get(idx).label + "」，移到目标格松手");
+        }
     }
 
     private void updateClock() {

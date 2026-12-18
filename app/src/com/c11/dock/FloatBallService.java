@@ -6,8 +6,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
@@ -16,15 +18,18 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.hardware.display.DisplayManager;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.ContextThemeWrapper;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -35,6 +40,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import java.util.List;
 
 /**
  * 副屏常驻悬浮球。
@@ -83,9 +90,26 @@ public final class FloatBallService extends Service implements DockView.Callback
         return running;
     }
 
+    /** BootReceiver 传给服务的标记：开机路径副屏可能没就绪，要等屏而不是立刻回退。 */
+    static final String EXTRA_FROM_BOOT = "from_boot";
+
     static void start(Context c) {
         try {
             Intent i = new Intent(c, FloatBallService.class);
+            if (Build.VERSION.SDK_INT >= 26) {
+                c.startForegroundService(i);
+            } else {
+                c.startService(i);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 开机路径：带 from_boot 标记。 */
+    static void startFromBoot(Context c) {
+        try {
+            Intent i = new Intent(c, FloatBallService.class);
+            i.putExtra(EXTRA_FROM_BOOT, true);
             if (Build.VERSION.SDK_INT >= 26) {
                 c.startForegroundService(i);
             } else {
@@ -115,14 +139,114 @@ public final class FloatBallService extends Service implements DockView.Callback
             stopSelf();
             return;
         }
-        if (!resolveDisplay()) {
-            stopSelf();
+        // 副屏解析挪到 onStartCommand：开机广播会带 from_boot 标记，
+        // 那条路径副屏常常还没就绪，要走「等屏重试」，不能沿用主界面手动开启的行为。
+    }
+
+    /** 首次 setup 是否已经完成（球挂上了）。 */
+    private boolean setupDone = false;
+    /** 开机等屏重试次数（每 2 秒一次，最多 30 次 ≈ 1 分钟）。 */
+    private int displayRetries = 0;
+    /** 开机路径是否处于「等地图进程」阶段（跟随地图启动开着时）。 */
+    private boolean waitMap = false;
+    /** 等地图进程的轮询次数（每 2 秒一次，最多 150 次 ≈ 5 分钟）。 */
+    private int mapRetries = 0;
+
+    /**
+     * 等待任务（开机路径）：跟随地图开着 → 先等地图进程起来（车机开机必拉，
+     * 拿它当系统就绪的锚点），地图出现后再进入等屏阶段；
+     * 跟随地图关着（或等地图超时）→ 直接等副屏就绪。
+     */
+    private final Runnable displayRetryTask = new Runnable() {
+        @Override
+        public void run() {
+            if (setupDone) {
+                return;
+            }
+            if (waitMap) {
+                // ps 查询走应用内 adb 通道，放后台线程，别卡主线程
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final boolean alive = mapProcessAlive();
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (setupDone) {
+                                    return;
+                                }
+                                if (alive) {
+                                    waitMap = false;
+                                    probeDisplay();
+                                } else if (mapRetries < 150) {
+                                    mapRetries++;
+                                    main.postDelayed(displayRetryTask, 2000L);
+                                } else {
+                                    // 地图等了 5 分钟还没起：不等了，转普通等屏
+                                    waitMap = false;
+                                    probeDisplay();
+                                }
+                            }
+                        });
+                    }
+                }, "wait-map").start();
+                return;
+            }
+            probeDisplay();
+        }
+    };
+
+    /** 等地图结束（或不需要等）：进入等屏阶段，副屏出现就挂球。 */
+    private void probeDisplay() {
+        if (!resolveDisplay(false)) {
+            scheduleDisplayRetry();
             return;
         }
         if (!buildBall()) {
             stopSelf();
             return;
         }
+        finishSetup();
+    }
+
+    /** 地图进程在不在（用应用内 adb 通道跑 ps）。通道不可用 / 查询异常都返回 true，立刻进入等屏，别把开机卡死。 */
+    private boolean mapProcessAlive() {
+        try {
+            String pkgs = Prefs.mapPkgs(this).replace(",", "|");
+            LocalAdb.Result r = LocalAdb.shell(getApplicationContext(),
+                    "ps -A | grep -E '" + pkgs + "'");
+            if (!r.ok) {
+                return true;
+            }
+            return r.output != null && r.output.trim().length() > 0;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private void scheduleDisplayRetry() {
+        if (displayRetries >= 30) {
+            // 等了约 1 分钟副屏还是没出来：回退主屏把球挂上（和手动开启同一行为），
+            // 至少功能是活的；副屏出来后用户点「关闭/开启」就能换过去。
+            toast("副屏一直没出现，悬浮球先挂主屏了。副屏出来后回主界面点一次「开启」。");
+            if (resolveDisplay(true) && buildBall()) {
+                finishSetup();
+            } else {
+                stopSelf();
+            }
+            return;
+        }
+        displayRetries++;
+        main.removeCallbacks(displayRetryTask);
+        main.postDelayed(displayRetryTask, 2000L);
+    }
+
+    /** 球挂好后的公共收尾：救屏计划 + 方控注册。 */
+    private void finishSetup() {
+        if (setupDone) {
+            return;
+        }
+        setupDone = true;
         running = true;
         // 「隐藏侧栏专用开机自检」开着时：悬浮球起来 1 秒后先恢复一次副屏桌面
         // （同时把侧栏权限放回 allow、补唤醒键），再过 0.5 秒重新把侧栏隐藏。
@@ -130,6 +254,8 @@ public final class FloatBallService extends Service implements DockView.Callback
         if (Prefs.autoRescue(this)) {
             main.postDelayed(autoRescueBoot, 1000L);
         }
+        // 方控：按当前模式注册接收器（关闭就不注册）
+        applySteerMode();
     }
 
     /** 开机自检第 1 步：恢复副屏桌面（NavService.rescue），完成后 0.5 秒进入第 2 步。 */
@@ -182,8 +308,31 @@ public final class FloatBallService extends Service implements DockView.Callback
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (!setupDone) {
+            boolean fromBoot = intent != null && intent.getBooleanExtra(EXTRA_FROM_BOOT, false);
+            if (resolveDisplay(fromBoot)) {
+                if (buildBall()) {
+                    finishSetup();
+                } else {
+                    stopSelf();
+                    return START_NOT_STICKY;
+                }
+            } else if (fromBoot) {
+                // 开机路径：默认先等车机自带导航进程起来再挂球（拿地图当系统就绪的锚点），
+                // 然后每 2 秒等副屏就绪，最多约 1 分钟
+                waitMap = true;
+                scheduleDisplayRetry();
+                return START_STICKY;
+            } else {
+                // 手动开启且解析失败（resolveDisplay 内部已回退过主屏，这条基本到不了）
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+        }
         if (intent != null && ACTION_REFRESH.equals(intent.getAction())) {
             applyBallLook();
+            // 方控模式可能在主界面里刚切过：跟着重新注册 / 注销
+            applySteerMode();
             // 应用清单 / 显示模式改了：面板开着就顺手重载，不用等用户关掉重开
             if (dockView != null) {
                 dockView.setCustomMode(Prefs.appMode(this) == 1);
@@ -215,6 +364,8 @@ public final class FloatBallService extends Service implements DockView.Callback
         running = false;
         main.removeCallbacks(autoRescueBoot);
         main.removeCallbacks(hideBarAfterRescue);
+        main.removeCallbacks(displayRetryTask);
+        unregisterSteer();
         closePanel();
         if (ball != null && wm != null) {
             try {
@@ -228,7 +379,14 @@ public final class FloatBallService extends Service implements DockView.Callback
 
     // ---------------- 选屏 ----------------
 
-    private boolean resolveDisplay() {
+    /**
+     * 找到要挂球的屏。
+     *
+     * @param allowDefaultFallback 一块副屏都没找到时是否允许回退主屏：
+     *                             手动开启 = true（老行为，单屏车机也能用）；
+     *                             开机路径 = false（副屏多半是还没就绪，返回 false 交给重试）
+     */
+    private boolean resolveDisplay(boolean allowDefaultFallback) {
         DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
         if (dm == null) {
             toast("拿不到 DisplayManager");
@@ -237,7 +395,7 @@ public final class FloatBallService extends Service implements DockView.Callback
         int want = Prefs.targetDisplay(this);
         Display d = want >= 0 ? dm.getDisplay(want) : null;
         if (d == null) {
-            // 没指定就自动挑第一块非主屏
+            // 指定的屏不存在（或没指定）就自动挑第一块非主屏
             for (Display x : dm.getDisplays()) {
                 if (x.getDisplayId() != Display.DEFAULT_DISPLAY) {
                     d = x;
@@ -246,6 +404,9 @@ public final class FloatBallService extends Service implements DockView.Callback
             }
         }
         if (d == null) {
+            if (!allowDefaultFallback) {
+                return false;
+            }
             d = dm.getDisplay(Display.DEFAULT_DISPLAY);
         }
         if (d == null) {
@@ -925,6 +1086,170 @@ public final class FloatBallService extends Service implements DockView.Callback
                 });
             }
         }, "nav-home").start();
+    }
+
+    // ---------------- 方向盘控制（零跑 2024 款广播） ----------------
+
+    /**
+     * 车机方控是整车级广播：action=1 上一首、4 下一首、7 播放/暂停（音量/电话不接管）。
+     * 模式一「全部接管」：直接发媒体键，系统路由给当前音频焦点持有者，主屏/副屏谁在放控谁。
+     * 模式二「仅副屏」：先查 display 3 顶层包名和音频焦点栈顶持有者，一致才转发 ——
+     * 副屏没放歌就不抢主屏的控制权。
+     * 注意：跑跑桌面等第三方桌面若也注册了这条广播会一起响应（各切各的），设置页有提示。
+     */
+    private BroadcastReceiver steerReceiver;
+
+    private void applySteerMode() {
+        if (Prefs.steerMode(this) == Prefs.STEER_OFF) {
+            unregisterSteer();
+            return;
+        }
+        if (steerReceiver != null) {
+            return;   // 已经注册过了
+        }
+        steerReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || !Prefs.STEER_ACTION.equals(intent.getAction())) {
+                    return;
+                }
+                handleSteer(intent.getIntExtra("action", 0));
+            }
+        };
+        IntentFilter f = new IntentFilter(Prefs.STEER_ACTION);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                try {
+                    // Android 13+ 动态接收器必须显式声明导出；Context.RECEIVER_EXPORTED = 2
+                    //（编译平台是 Android 12，没有这个常量，只能用数值）
+                    registerReceiver(steerReceiver, f, 2);
+                } catch (Throwable t) {
+                    registerReceiver(steerReceiver, f);
+                }
+            } else {
+                registerReceiver(steerReceiver, f);
+            }
+        } catch (Throwable t) {
+            steerReceiver = null;
+        }
+    }
+
+    private void unregisterSteer() {
+        if (steerReceiver != null) {
+            try {
+                unregisterReceiver(steerReceiver);
+            } catch (Throwable ignored) {
+            }
+            steerReceiver = null;
+        }
+    }
+
+    private void handleSteer(int action) {
+        final int code;
+        if (action == 1) {
+            code = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+        } else if (action == 4) {
+            code = KeyEvent.KEYCODE_MEDIA_NEXT;
+        } else if (action == 7) {
+            code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+        } else {
+            return;   // 音量 / 电话等不接管，交给车机
+        }
+        if (Prefs.steerMode(this) == Prefs.STEER_PASSENGER) {
+            final Context app = getApplicationContext();
+            final int d = displayId;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    // 副屏顶层包名 == 音频焦点持有者才转发；查栈要过 adb，放后台线程
+                    String top = NavService.stackTopPackage(app, d);
+                    String owner = audioFocusOwner(app);
+                    final boolean go = top != null && top.length() > 0 && top.equals(owner);
+                    if (go) {
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                dispatchMedia(code);
+                            }
+                        });
+                    }
+                }
+            }, "steer-check").start();
+        } else {
+            dispatchMedia(code);
+        }
+    }
+
+    /** 往系统发一对按下 / 抬起的媒体键，由系统路由给当前音频焦点持有者。 */
+    private void dispatchMedia(int code) {
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) {
+                return;
+            }
+            long now = SystemClock.uptimeMillis();
+            am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
+            am.dispatchMediaKeyEvent(new KeyEvent(now, now + 50, KeyEvent.ACTION_UP, code, 0));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 当前音频焦点栈顶持有者的包名（dumpsys audio）。
+     * 实机格式：段落里每条一行，`-- pack: 包名` 结尾条目是栈顶；拿不到返回 null。
+     */
+    static String audioFocusOwner(Context c) {
+        LocalAdb.Result r = LocalAdb.shell(c, "dumpsys audio");
+        if (!r.ok || r.output == null) {
+            return null;
+        }
+        String owner = null;
+        boolean inStack = false;
+        for (String raw : r.output.split("\n")) {
+            String line = raw.trim();
+            if (line.startsWith("Audio Focus stack entries")) {
+                inStack = true;
+                owner = null;
+                continue;
+            }
+            if (!inStack) {
+                continue;
+            }
+            if (line.startsWith("Audio event log")) {
+                break;
+            }
+            int i = line.indexOf("-- pack:");
+            if (i >= 0) {
+                String rest = line.substring(i + 8).trim();
+                int end = rest.indexOf("--");
+                owner = (end > 0 ? rest.substring(0, end) : rest).trim();
+            }
+        }
+        return (owner == null || owner.length() == 0) ? null : owner;
+    }
+
+    // ---------------- 长按拖动排序 ----------------
+
+    @Override
+    public boolean supportsReorder() {
+        return true;
+    }
+
+    @Override
+    public void onReorder(int from, int to) {
+        List<AppEntry> cur = dockView == null ? null : dockView.apps();
+        if (cur == null || from < 0 || to < 0 || from >= cur.size() || to >= cur.size()) {
+            return;
+        }
+        List<AppEntry> next = new java.util.ArrayList<AppEntry>(cur);
+        AppEntry moved = next.remove(from);
+        next.add(to, moved);
+        java.util.List<String> order = new java.util.ArrayList<String>();
+        for (AppEntry e : next) {
+            order.add(e.pkg);
+        }
+        Prefs.setAppOrder(this, order);
+        loadApps();
     }
 
     // ---------------- 前台通知 ----------------

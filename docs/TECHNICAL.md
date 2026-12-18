@@ -420,11 +420,28 @@ adb shell am start --user 10 --display 3 -n <包名>/<Activity>              # �
 adb shell am start --user 10 --display 3 -n com.c11.dock/.DockActivity    # 直接投坞
 ```
 
-## 开机自检
+## 开机自启动（1.63）
 
-第一页「3. 副屏桌面」里的「隐藏侧栏专用开机自检」开启后，开机时 `BootReceiver` 拉起悬浮球；
-悬浮球启动 **1 秒** 后自动恢复副屏桌面（侧栏权限放回 allow + 拉桌面 + 唤醒键），
-恢复完 **0.5 秒** 后重新隐藏侧栏。旧版应用坞不再开机自动投放，需要时在第三页手动点「投到所选屏」。
+第一页「开机启动悬浮球」开关打开后，开机走多重保险把球挂上副屏：
+
+1. **广播**：`BootReceiver` 监听 `BOOT_COMPLETED` / `QUICKBOOT_POWERON` / `USER_UNLOCKED` /
+   `MY_PACKAGE_REPLACED`（覆盖安装后不用重启球也会回来）。有的 ROM 不给副用户发标准开机广播，
+   `USER_UNLOCKED` 在解锁时补一发。
+2. **跟随导航**：服务起来后不马上挂球，先用应用内 adb 通道每 2 秒查一次 `ps`，
+   等车机自带导航 `com.leapmotor.autonavi` 进程出现（最多 5 分钟）再挂球——
+   地图是开机后必拉起的进程，拿它当「系统就绪」的锚点，时序差异最大的车机也能跟上。
+   adb 通道不可用时自动退回第 3 条。
+3. **等屏重试**：开机瞬间副屏常常还没枚举出来，`resolveDisplay` 失败不再直接 `stopSelf`，
+   改为每 2 秒重试，最多约 1 分钟；超时回退主屏挂球并 toast 提示。
+4. **电池优化白名单**：授权按钮跑 `cmd deviceidle whitelist +com.c11.dock` 并用
+   `PowerManager.isIgnoringBatteryOptimizations` 回读确认，防止 ROM 清后台冻结前台服务。
+5. **START_STICKY + 前台服务**：进程被杀后系统自动重建。
+
+「隐藏侧栏专用开机自检」保留原行为：悬浮球启动 1 秒后自动恢复副屏桌面（侧栏权限放回 allow +
+拉桌面 + 唤醒键），恢复完 0.5 秒后重新隐藏侧栏。
+
+注意：Android 规定用户在系统设置里「强行停止」应用后，应用收不到任何广播（包括开机广播），
+直到用户再手动打开一次应用。这是系统行为，无法绕过。
 
 ## 已知限制
 
@@ -530,6 +547,7 @@ build.sh
 | 1.55–1.59 | 实机联调：修复内置 adb 通道复用时的子流串台（按响应流 id 过滤） |
 | 1.60 | 清理调试日志，实机验证悬浮球与主界面均可杀掉副屏应用 |
 | 1.61 | 主页说明改为面向用户的使用步骤（不讲技术细节），并致谢工控人家的技术指导 |
+| 1.62–1.63 | 主界面重排：删开机自检结果条，「投屏应用」升为第一页第 3 节（点开弹图标选择，单应用直投副屏）；方向盘控制（零跑广播 `com.leapmotor.steerwheelcontrol.media`，action 1/4/7）做进第一页，三档可选：关闭 / 全部接管（`dispatchMediaKeyEvent`）/ 仅副屏（display 3 顶层包名 == 音频焦点持有者才转发）；坞内长按拖动排序重写为手动触摸接管（ROM 框架 `startDragAndDrop` 在多用户副屏发不出 DragEvent），顺序三处共用；悬浮球大小 / 不透明度改进度条（40~128 / 8%~100%）；开机自启动五重保险：BOOT_COMPLETED 外加 QUICKBOOT_POWERON / USER_UNLOCKED / MY_PACKAGE_REPLACED，跟随车机自带导航 `com.leapmotor.autonavi` 进程起来再挂球（每 2 秒查一次 ps，最多 5 分钟），副屏未就绪重试约 1 分钟，授权时顺手 `cmd deviceidle whitelist` 加电池优化白名单，START_STICKY 兜底 |
 
 ## 来源
 

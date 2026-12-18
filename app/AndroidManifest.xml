@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 部分车机 ROM 开着 Doze / 省电策略，会把悬浮球后台冻掉；请求加白 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 连本机 127.0.0.1:5555 的 adbd，走 adb shell 权限改 appops（隐藏副屏侧栏） -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 1.38 实验：一次 adb 授权后用 shell 给自己 pm grant，验证能否免去开机后的授权点击 -->
@@ -52,12 +55,18 @@
             android:label="悬浮球图标"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- 开机拉起悬浮球。多挂几个 action：有的车机 ROM 不发标准 BOOT_COMPLETED
+             （不发副用户、或用 QUICKBOOT），USER_UNLOCKED 在副用户解锁时补一发，
+             MY_PACKAGE_REPLACED 让覆盖安装后不用重启也能把球带回来。 -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
