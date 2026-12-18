@@ -27,7 +27,7 @@
 
 ## 安装
 
-1. 到 [Releases](https://github.com/anro666/paozidocker/releases) 下载最新版 APK（`狍子多屏应用坞-1.63.apk`）。
+1. 到 [Releases](https://github.com/anro666/paozidocker/releases) 下载最新版 APK（`paozidocker-1.63.apk`）。
 2. 拷到车机（U 盘、车机文件管理器、手机传都可以），在车机上点开安装。
 3. 装好后在车机上打开「狍子多屏应用坞」，按下面的使用教程操作。
 
