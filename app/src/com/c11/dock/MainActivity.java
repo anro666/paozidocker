@@ -634,7 +634,7 @@ public final class MainActivity extends Activity {
                         new android.content.pm.ShortcutInfo.Builder(this, "float_ball_open")
                                 .setShortLabel(name)
                                 .setLongLabel(name)
-                                .setIcon(android.content.pm.ShortcutIcon.createWithResource(
+                                .setIcon(android.graphics.drawable.Icon.createWithResource(
                                         this, R.drawable.ball))
                                 .setIntent(launch)
                                 .build();
