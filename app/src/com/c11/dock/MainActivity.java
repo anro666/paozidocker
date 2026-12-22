@@ -95,6 +95,34 @@ public final class MainActivity extends Activity {
             status.setText(sPendingStatus);
             sPendingStatus = null;
         }
+        autoOpenFloatIfNeeded();
+    }
+
+    /**
+     * 「本程序启动自动开启悬浮球」：开着的话，主界面一打开就把球挂上。
+     * 与开机自启动解耦 —— 有的车机 BOOT_COMPLETED 收不到，至少打开 App 一次球就能回来；
+     * 悬浮窗没授权时不硬拉（球挂不上），状态栏里权限三项会照常显示红绿。
+     */
+    private void autoOpenFloatIfNeeded() {
+        if (!Prefs.appOpenFloat(this)) {
+            return;
+        }
+        boolean canOverlay = false;
+        try {
+            canOverlay = Settings.canDrawOverlays(this);
+        } catch (Throwable ignored) {
+        }
+        if (!canOverlay || FloatBallService.isRunning()) {
+            return;
+        }
+        Prefs.setFloatBall(this, true);
+        FloatBallService.start(this);
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                refreshFloatState();
+            }
+        }, 900L);
     }
 
     @Override
@@ -387,6 +415,52 @@ public final class MainActivity extends Activity {
         rowBoot.addView(bootState, blp);
         paintBootFloat(bootState);
         col.addView(rowBoot);
+
+        // 1c. 独立开关：本程序启动自动开启悬浮球（开机广播收不到的车机兜底）
+        LinearLayout rowOpen = new LinearLayout(this);
+        rowOpen.setOrientation(LinearLayout.HORIZONTAL);
+        rowOpen.setGravity(Gravity.CENTER_VERTICAL);
+        rowOpen.setPadding(0, Ui.dp(this, 5), 0, 0);
+        final TextView openState = Ui.text(this, "", 11, Ui.DIM);
+        rowOpen.addView(Ui.button(this, "打开程序自动开悬浮球", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean on = !Prefs.appOpenFloat(MainActivity.this);
+                Prefs.setAppOpenFloat(MainActivity.this, on);
+                paintAppOpenFloat(openState);
+                status.setText(on
+                        ? "已开启：每次打开本程序就自动把悬浮球挂上（悬浮窗没授权时不拉）。"
+                        : "已关闭：打开本程序不再自动拉起悬浮球。");
+            }
+        }));
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = Ui.dp(this, 10);
+        rowOpen.addView(openState, olp);
+        paintAppOpenFloat(openState);
+        col.addView(rowOpen);
+
+        // 1d. 桌面「开启悬浮球」快捷方式：给车机灵动空间 / 第三方桌面拉快捷方式用
+        LinearLayout rowShort = new LinearLayout(this);
+        rowShort.setOrientation(LinearLayout.HORIZONTAL);
+        rowShort.setGravity(Gravity.CENTER_VERTICAL);
+        rowShort.setPadding(0, Ui.dp(this, 5), 0, 0);
+        rowShort.addView(Ui.button(this, "桌面新建悬浮球快捷方式", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                createBallShortcut();
+            }
+        }));
+        TextView shortNote = Ui.text(this,
+                "在桌面放一个「开启悬浮球」快捷方式，点一下就把球挂上；"
+                        + "车机的灵动空间如果支持拉快捷方式，也能从这里调用。",
+                11, Ui.DIM);
+        shortNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        LinearLayout.LayoutParams snlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        snlp.leftMargin = Ui.dp(this, 10);
+        rowShort.addView(shortNote, snlp);
+        col.addView(rowShort);
         col.addView(Ui.space(this, 16));
 
         // 2. 获取USB调试权限：原来的「2 悬浮窗授权 / 3 USB 调试永久授权 / 4 返回·主页键」
@@ -523,6 +597,63 @@ public final class MainActivity extends Activity {
         boolean on = Prefs.bootFloat(this);
         tv.setText(on ? "已开启" : "已关闭");
         tv.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
+    }
+
+    /** 「打开程序自动开悬浮球」那一行的状态字。 */
+    private void paintAppOpenFloat(TextView tv) {
+        boolean on = Prefs.appOpenFloat(this);
+        tv.setText(on ? "已开启" : "已关闭");
+        tv.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
+    }
+
+    /**
+     * 桌面新建「开启悬浮球」快捷方式。
+     * 先走 API 26 的 requestPinShortcut（系统会弹确认框，部分车机桌面不支持）；
+     * 不支持就退回老的 INSTALL_SHORTCUT 广播（免确认直接落到桌面，兼容老 launcher）。
+     */
+    private void createBallShortcut() {
+        final String name = "开启悬浮球";
+        Intent launch = new Intent(this, FloatBallShortcutActivity.class)
+                .setAction(Intent.ACTION_VIEW)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+        try {
+            android.content.pm.ShortcutManager sm =
+                    (android.content.pm.ShortcutManager) getSystemService(SHORTCUT_SERVICE);
+            if (sm != null && sm.isRequestPinShortcutSupported()) {
+                android.content.pm.ShortcutInfo info =
+                        new android.content.pm.ShortcutInfo.Builder(this, "float_ball_open")
+                                .setShortLabel(name)
+                                .setLongLabel(name)
+                                .setIcon(android.content.pm.ShortcutIcon.createWithResource(
+                                        this, R.drawable.ball))
+                                .setIntent(launch)
+                                .build();
+                sm.requestPinShortcut(info, null);
+                status.setText("已请求在桌面创建「" + name + "」快捷方式。\n"
+                        + "桌面弹出确认框就点允许；有的车机桌面不支持弹框，"
+                        + "那就看下面有没有直接落上去。");
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 老接口：INSTALL_SHORTCUT 广播。API 26 起官方不推荐，但车机桌面大多还认它。
+        try {
+            Intent install = new Intent("com.android.launcher.action.INSTALL_SHORTCUT");
+            install.putExtra(Intent.EXTRA_SHORTCUT_NAME, name);
+            install.putExtra(Intent.EXTRA_SHORTCUT_INTENT, launch);
+            install.putExtra(Intent.EXTRA_SHORTCUT_ICON_RESOURCE,
+                    Intent.ShortcutIconResource.fromContext(this, R.drawable.ball));
+            // 不要重复创建
+            install.putExtra("duplicate", false);
+            sendBroadcast(install);
+            status.setText("已往桌面发送「" + name + "」快捷方式。\n"
+                    + "回桌面看一下有没有出现；没出现说明这台车机桌面不认这种广播，"
+                    + "可以试试直接把本程序 App 本身拉进灵动空间（打开 App 也会自动开球）。");
+        } catch (Throwable t) {
+            status.setText("创建快捷方式失败：" + t.getClass().getSimpleName());
+        }
     }
 
     /** 第二页：悬浮球的外观、图标、应用面板（常驻开关和副屏桌面已挪到第一页）。 */

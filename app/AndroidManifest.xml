@@ -9,6 +9,8 @@
     <!-- 部分车机 ROM 开着 Doze / 省电策略，会把悬浮球后台冻掉；请求加白 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 1.64：往桌面放「开启悬浮球」快捷方式（兼容旧 launcher 的 INSTALL_SHORTCUT 广播） -->
+    <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
     <!-- 连本机 127.0.0.1:5555 的 adbd，走 adb shell 权限改 appops（隐藏副屏侧栏） -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 1.38 实验：一次 adb 授权后用 shell 给自己 pm grant，验证能否免去开机后的授权点击 -->
@@ -54,6 +56,14 @@
             android:exported="false"
             android:label="悬浮球图标"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- 桌面「开启悬浮球」快捷方式：点一下拉起悬浮球服务后立刻退出。
+             exported=true：快捷方式由桌面 / 灵动空间代点，得让外部能拉。 -->
+        <activity
+            android:name=".FloatBallShortcutActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- 开机拉起悬浮球。多挂几个 action：有的车机 ROM 不发标准 BOOT_COMPLETED
              （不发副用户、或用 QUICKBOOT），USER_UNLOCKED 在副用户解锁时补一发，

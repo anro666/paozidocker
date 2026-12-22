@@ -291,6 +291,17 @@ public final class Prefs {
         sp(c).edit().putBoolean("boot_float", v).apply();
     }
 
+    // ---------------- 本程序启动自动开启悬浮球 ----------------
+
+    /** 打开本程序时自动把悬浮球拉起来（和开机自启动、悬浮球常驻都解耦）。 */
+    public static boolean appOpenFloat(Context c) {
+        return sp(c).getBoolean("app_open_float", false);
+    }
+
+    public static void setAppOpenFloat(Context c, boolean v) {
+        sp(c).edit().putBoolean("app_open_float", v).apply();
+    }
+
     // ---------------- 跟随地图启动 ----------------
 
     /**
