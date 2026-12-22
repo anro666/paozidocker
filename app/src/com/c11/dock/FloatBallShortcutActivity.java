@@ -25,7 +25,8 @@ public final class FloatBallShortcutActivity extends Activity {
         }
         if (canOverlay) {
             Prefs.setFloatBall(this, true);
-            FloatBallService.start(this);
+            // 走自动路径：副屏没就绪时服务端每 3 秒重试、最多 10 次，灵动空间拉起的瞬间屏没好也能等上
+            FloatBallService.startAuto(this);
             try {
                 android.widget.Toast.makeText(getApplicationContext(),
                         "正在拉起悬浮球…", android.widget.Toast.LENGTH_SHORT).show();

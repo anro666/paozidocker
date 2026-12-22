@@ -24,6 +24,7 @@
     </queries>
 
     <application
+        android:name=".DockApp"
         android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:icon="@drawable/ic_launcher"

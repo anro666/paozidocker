@@ -93,6 +93,9 @@ public final class FloatBallService extends Service implements DockView.Callback
     /** BootReceiver 传给服务的标记：开机路径副屏可能没就绪，要等屏而不是立刻回退。 */
     static final String EXTRA_FROM_BOOT = "from_boot";
 
+    /** 自动路径（进程被拉起 / 快捷方式）的标记：副屏没就绪时每 3 秒重试，最多 10 次。 */
+    static final String EXTRA_FROM_AUTO = "from_auto";
+
     static void start(Context c) {
         try {
             Intent i = new Intent(c, FloatBallService.class);
@@ -110,6 +113,20 @@ public final class FloatBallService extends Service implements DockView.Callback
         try {
             Intent i = new Intent(c, FloatBallService.class);
             i.putExtra(EXTRA_FROM_BOOT, true);
+            if (Build.VERSION.SDK_INT >= 26) {
+                c.startForegroundService(i);
+            } else {
+                c.startService(i);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 自动路径：带 from_auto 标记，副屏没就绪走 3 秒 × 10 次的等屏重试。 */
+    static void startAuto(Context c) {
+        try {
+            Intent i = new Intent(c, FloatBallService.class);
+            i.putExtra(EXTRA_FROM_AUTO, true);
             if (Build.VERSION.SDK_INT >= 26) {
                 c.startForegroundService(i);
             } else {
@@ -151,6 +168,9 @@ public final class FloatBallService extends Service implements DockView.Callback
     private boolean waitMap = false;
     /** 等地图进程的轮询次数（每 2 秒一次，最多 150 次 ≈ 5 分钟）。 */
     private int mapRetries = 0;
+    /** 自动路径（进程被拉起 / 快捷方式）：副屏没就绪每 3 秒重试，最多 10 次。 */
+    private boolean autoMode = false;
+    private int autoRetries = 0;
 
     /**
      * 等待任务（开机路径）：跟随地图开着 → 先等地图进程起来（车机开机必拉，
@@ -203,6 +223,11 @@ public final class FloatBallService extends Service implements DockView.Callback
             return;
         }
         if (!buildBall()) {
+            if (autoMode) {
+                // 自动路径：挂球失败（窗口加不上去等）也当成「这次没成功」，跟等屏一起重试
+                scheduleDisplayRetry();
+                return;
+            }
             stopSelf();
             return;
         }
@@ -225,6 +250,18 @@ public final class FloatBallService extends Service implements DockView.Callback
     }
 
     private void scheduleDisplayRetry() {
+        if (autoMode) {
+            // 自动路径：每 3 秒再拉一次，10 次为上限；到顶就放弃本次，不把球硬挂主屏
+            if (autoRetries >= 10) {
+                toast("副屏一直没就绪，本次自动拉起悬浮球放弃（已试 10 次）。");
+                stopSelf();
+                return;
+            }
+            autoRetries++;
+            main.removeCallbacks(displayRetryTask);
+            main.postDelayed(displayRetryTask, 3000L);
+            return;
+        }
         if (displayRetries >= 30) {
             // 等了约 1 分钟副屏还是没出来：回退主屏把球挂上（和手动开启同一行为），
             // 至少功能是活的；副屏出来后用户点「关闭/开启」就能换过去。
@@ -310,6 +347,7 @@ public final class FloatBallService extends Service implements DockView.Callback
         }
         if (!setupDone) {
             boolean fromBoot = intent != null && intent.getBooleanExtra(EXTRA_FROM_BOOT, false);
+            boolean fromAuto = intent != null && intent.getBooleanExtra(EXTRA_FROM_AUTO, false);
             if (resolveDisplay(fromBoot)) {
                 if (buildBall()) {
                     finishSetup();
@@ -317,10 +355,15 @@ public final class FloatBallService extends Service implements DockView.Callback
                     stopSelf();
                     return START_NOT_STICKY;
                 }
-            } else if (fromBoot) {
+            } else if (fromBoot || fromAuto) {
                 // 开机路径：默认先等车机自带导航进程起来再挂球（拿地图当系统就绪的锚点），
                 // 然后每 2 秒等副屏就绪，最多约 1 分钟
-                waitMap = true;
+                // 自动路径：不等地图，直接每 3 秒等副屏就绪，最多 10 次。
+                // 已在等屏中（waitMap / autoMode 任一为真）就不互相改写模式，谁先进来听谁的。
+                if (!waitMap && !autoMode) {
+                    waitMap = fromBoot;
+                    autoMode = !fromBoot;
+                }
                 scheduleDisplayRetry();
                 return START_STICKY;
             } else {

@@ -100,8 +100,9 @@ public final class MainActivity extends Activity {
 
     /**
      * 「本程序启动自动开启悬浮球」：开着的话，主界面一打开就把球挂上。
-     * 与开机自启动解耦 —— 有的车机 BOOT_COMPLETED 收不到，至少打开 App 一次球就能回来；
-     * 悬浮窗没授权时不硬拉（球挂不上），状态栏里权限三项会照常显示红绿。
+     * 冷启动时 DockApp（进程入口）已经拉过一次，这里延迟 1.2 秒只补漏
+     * （进程还活着、没走 Application.onCreate 的情况）；走 startAuto，
+     * 副屏没就绪时服务端会按「每 3 秒重试、最多 10 次」等屏。
      */
     private void autoOpenFloatIfNeeded() {
         if (!Prefs.appOpenFloat(this)) {
@@ -112,17 +113,25 @@ public final class MainActivity extends Activity {
             canOverlay = Settings.canDrawOverlays(this);
         } catch (Throwable ignored) {
         }
-        if (!canOverlay || FloatBallService.isRunning()) {
+        if (!canOverlay) {
             return;
         }
-        Prefs.setFloatBall(this, true);
-        FloatBallService.start(this);
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
-                refreshFloatState();
+                if (FloatBallService.isRunning()) {
+                    return;
+                }
+                Prefs.setFloatBall(MainActivity.this, true);
+                FloatBallService.startAuto(MainActivity.this);
+                main.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshFloatState();
+                    }
+                }, 900L);
             }
-        }, 900L);
+        }, 1200L);
     }
 
     @Override
