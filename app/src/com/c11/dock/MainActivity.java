@@ -100,9 +100,8 @@ public final class MainActivity extends Activity {
 
     /**
      * 「本程序启动自动开启悬浮球」：开着的话，主界面一打开就把球挂上。
-     * 冷启动时 DockApp（进程入口）已经拉过一次，这里延迟 1.2 秒只补漏
-     * （进程还活着、没走 Application.onCreate 的情况）；走 startAuto，
-     * 副屏没就绪时服务端会按「每 3 秒重试、最多 10 次」等屏。
+     * 与开机自启动解耦 —— 有的车机 BOOT_COMPLETED 收不到，至少打开 App 一次球就能回来；
+     * 悬浮窗没授权时不硬拉（球挂不上），状态栏里权限三项会照常显示红绿。
      */
     private void autoOpenFloatIfNeeded() {
         if (!Prefs.appOpenFloat(this)) {
@@ -113,25 +112,17 @@ public final class MainActivity extends Activity {
             canOverlay = Settings.canDrawOverlays(this);
         } catch (Throwable ignored) {
         }
-        if (!canOverlay) {
+        if (!canOverlay || FloatBallService.isRunning()) {
             return;
         }
+        Prefs.setFloatBall(this, true);
+        FloatBallService.start(this);
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (FloatBallService.isRunning()) {
-                    return;
-                }
-                Prefs.setFloatBall(MainActivity.this, true);
-                FloatBallService.startAuto(MainActivity.this);
-                main.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        refreshFloatState();
-                    }
-                }, 900L);
+                refreshFloatState();
             }
-        }, 1200L);
+        }, 900L);
     }
 
     @Override
@@ -448,52 +439,6 @@ public final class MainActivity extends Activity {
         rowOpen.addView(openState, olp);
         paintAppOpenFloat(openState);
         col.addView(rowOpen);
-
-        // 1d. 「开启悬浮球」独立图标：装好 1.65 起桌面会自动多一个球图标，
-        //     不再走 INSTALL_SHORTCUT（车机桌面不认，试过不行）。
-        LinearLayout rowShort = new LinearLayout(this);
-        rowShort.setOrientation(LinearLayout.HORIZONTAL);
-        rowShort.setGravity(Gravity.CENTER_VERTICAL);
-        rowShort.setPadding(0, Ui.dp(this, 5), 0, 0);
-        TextView shortNote = Ui.text(this,
-                "桌面快捷方式这条路过不去的话，用独立图标：装好本版后，"
-                        + "桌面和应用列表里会自动多一个「开启悬浮球」的球图标（和本 App 并列）。"
-                        + "点一下就把球挂上；灵动空间里直接把它当应用拉即可。",
-                11, Ui.DIM);
-        shortNote.setLineSpacing(Ui.dp(this, 3), 1f);
-        col.addView(shortNote);
-
-        // 1e. 远程调试通道：车机主动外连 NAS，把本机 adb 反向暴露给电脑
-        LinearLayout rowRelay = new LinearLayout(this);
-        rowRelay.setOrientation(LinearLayout.HORIZONTAL);
-        rowRelay.setGravity(Gravity.CENTER_VERTICAL);
-        rowRelay.setPadding(0, Ui.dp(this, 5), 0, 0);
-        final TextView relayState = Ui.text(this, "", 11, Ui.DIM);
-        rowRelay.addView(Ui.button(this, "远程调试通道", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                boolean on = !Prefs.adbRelay(MainActivity.this);
-                Prefs.setAdbRelay(MainActivity.this, on);
-                if (on) {
-                    AdbRelayService.start(MainActivity.this);
-                    status.setText("远程调试通道已启动：车机主动连到 NAS（"
-                            + AdbRelayService.NAS_HOST + "），电脑侧 adb connect "
-                            + AdbRelayService.PC_PORT + " 端口即可上车机。"
-                            + "通知栏可看接通状态。");
-                } else {
-                    AdbRelayService.stop(MainActivity.this);
-                    status.setText("远程调试通道已关闭。");
-                }
-                paintRelay(relayState);
-            }
-        }));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.leftMargin = Ui.dp(this, 10);
-        rowRelay.addView(relayState, rlp);
-        paintRelay(relayState);
-        col.addView(rowRelay);
-
         col.addView(Ui.space(this, 16));
 
         // 2. 获取USB调试权限：原来的「2 悬浮窗授权 / 3 USB 调试永久授权 / 4 返回·主页键」
@@ -639,13 +584,6 @@ public final class MainActivity extends Activity {
         tv.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
     }
 
-    /** 「远程调试通道」那一行的状态字。 */
-    private void paintRelay(TextView tv) {
-        boolean on = Prefs.adbRelay(this);
-        tv.setText(on ? (AdbRelayService.isRunning() ? "运行中 → " + AdbRelayService.NAS_HOST : "启动中…")
-                : "已关闭");
-        tv.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
-    }
 
     /** 第二页：悬浮球的外观、图标、应用面板（常驻开关和副屏桌面已挪到第一页）。 */
     private void buildBallColumn(LinearLayout col) {

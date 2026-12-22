@@ -302,20 +302,6 @@ public final class Prefs {
         sp(c).edit().putBoolean("app_open_float", v).apply();
     }
 
-    // ---------------- 远程调试通道 ----------------
-
-    /**
-     * 反向 adb 中继：车机主动连到 NAS 的配对端口，再桥到本机 127.0.0.1:5555，
-     * 电脑就能隔着网用 adb 控制车机（Android VpnService 组网只能出站，进站必死，所以反着来）。
-     */
-    public static boolean adbRelay(Context c) {
-        return sp(c).getBoolean("adb_relay", false);
-    }
-
-    public static void setAdbRelay(Context c, boolean v) {
-        sp(c).edit().putBoolean("adb_relay", v).apply();
-    }
-
     // ---------------- 跟随地图启动 ----------------
 
     /**
