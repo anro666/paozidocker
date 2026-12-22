@@ -462,6 +462,38 @@ public final class MainActivity extends Activity {
                 11, Ui.DIM);
         shortNote.setLineSpacing(Ui.dp(this, 3), 1f);
         col.addView(shortNote);
+
+        // 1e. 远程调试通道：车机主动外连 NAS，把本机 adb 反向暴露给电脑
+        LinearLayout rowRelay = new LinearLayout(this);
+        rowRelay.setOrientation(LinearLayout.HORIZONTAL);
+        rowRelay.setGravity(Gravity.CENTER_VERTICAL);
+        rowRelay.setPadding(0, Ui.dp(this, 5), 0, 0);
+        final TextView relayState = Ui.text(this, "", 11, Ui.DIM);
+        rowRelay.addView(Ui.button(this, "远程调试通道", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean on = !Prefs.adbRelay(MainActivity.this);
+                Prefs.setAdbRelay(MainActivity.this, on);
+                if (on) {
+                    AdbRelayService.start(MainActivity.this);
+                    status.setText("远程调试通道已启动：车机主动连到 NAS（"
+                            + AdbRelayService.NAS_HOST + "），电脑侧 adb connect "
+                            + AdbRelayService.PC_PORT + " 端口即可上车机。"
+                            + "通知栏可看接通状态。");
+                } else {
+                    AdbRelayService.stop(MainActivity.this);
+                    status.setText("远程调试通道已关闭。");
+                }
+                paintRelay(relayState);
+            }
+        }));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.leftMargin = Ui.dp(this, 10);
+        rowRelay.addView(relayState, rlp);
+        paintRelay(relayState);
+        col.addView(rowRelay);
+
         col.addView(Ui.space(this, 16));
 
         // 2. 获取USB调试权限：原来的「2 悬浮窗授权 / 3 USB 调试永久授权 / 4 返回·主页键」
@@ -604,6 +636,14 @@ public final class MainActivity extends Activity {
     private void paintAppOpenFloat(TextView tv) {
         boolean on = Prefs.appOpenFloat(this);
         tv.setText(on ? "已开启" : "已关闭");
+        tv.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
+    }
+
+    /** 「远程调试通道」那一行的状态字。 */
+    private void paintRelay(TextView tv) {
+        boolean on = Prefs.adbRelay(this);
+        tv.setText(on ? (AdbRelayService.isRunning() ? "运行中 → " + AdbRelayService.NAS_HOST : "启动中…")
+                : "已关闭");
         tv.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
     }
 

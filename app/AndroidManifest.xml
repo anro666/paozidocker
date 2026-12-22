@@ -107,6 +107,11 @@
             android:name=".FloatBallService"
             android:exported="false" />
 
+        <!-- 远程调试通道：车机主动外连 NAS 桥接本机 adb（VpnService 组网进不来，只能反着连） -->
+        <service
+            android:name=".AdbRelayService"
+            android:exported="false" />
+
         <!-- 只用来发「返回 / 主页」全局动作，不读屏 -->
         <service
             android:name=".NavService"

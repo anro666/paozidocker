@@ -21,6 +21,10 @@ public final class DockApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // 远程调试通道：开着就随进程拉起（不依赖悬浮窗权限，只要进程活着就保持隧道）
+        if (Prefs.adbRelay(this) && !AdbRelayService.isRunning()) {
+            AdbRelayService.start(this);
+        }
         boolean canOverlay = false;
         try {
             canOverlay = Settings.canDrawOverlays(this);
