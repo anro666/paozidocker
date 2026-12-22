@@ -58,6 +58,18 @@
             android:label="悬浮球图标"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- 桌面「开启悬浮球」快捷方式：点一下拉起悬浮球服务后立刻退出。
+             exported=true：快捷方式由桌面 / 灵动空间代点，得让外部能拉。
+             半透明主题：作为独立图标被点开时不闪黑屏。
+             注意：这个 activity 必须声明在下面 activity-alias 之前 ——
+             部分版本的 PackageParser 按顺序解析，alias 先出现会报
+             INSTALL_PARSE_FAILED_MANIFEST_MALFORMED（target not found）。 -->
+        <activity
+            android:name=".FloatBallShortcutActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- 桌面「开启悬浮球」独立图标（activity-alias）：装好本版后，桌面和应用列表里
              会多一个「开启悬浮球」图标（用悬浮球的球图），和主 App 并列。
              点一下 → 拉起悬浮球服务 → 立刻退出。车机灵动空间这类"拉应用"的入口
@@ -74,15 +86,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-
-        <!-- 桌面「开启悬浮球」快捷方式：点一下拉起悬浮球服务后立刻退出。
-             exported=true：快捷方式由桌面 / 灵动空间代点，得让外部能拉。
-             半透明主题：作为独立图标被点开时不闪黑屏。 -->
-        <activity
-            android:name=".FloatBallShortcutActivity"
-            android:excludeFromRecents="true"
-            android:exported="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- 开机拉起悬浮球。多挂几个 action：有的车机 ROM 不发标准 BOOT_COMPLETED
              （不发副用户、或用 QUICKBOOT），USER_UNLOCKED 在副用户解锁时补一发，
