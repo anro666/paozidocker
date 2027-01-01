@@ -59,6 +59,11 @@ public final class MainActivity extends Activity {
     private TextView floatState;
     private TextView iconState;
     private TextView killState;
+    /** 副屏歌词这一行的状态字 / 效果按钮 / 显示屏幕开关。 */
+    private TextView lyricState;
+    private TextView[] lyricStyleChips;
+    private TextView lyricMainChip;
+    private TextView lyricSubChip;
     /** 选图 → 圆形取景两步的请求码。 */
     private static final int REQ_PICK_ICON = 4101;
     private static final int REQ_CROP_ICON = 4102;
@@ -69,9 +74,10 @@ public final class MainActivity extends Activity {
     /** 左侧按钮对应三栏，点哪个只显示哪一栏。 */
     private static final int TAB_DOCK = 0;
     private static final int TAB_BALL = 1;
-    private static final int TAB_ABOUT = 2;
-    /** 第三页「关于」固定放最后。 */
-    private static final String[] TAB_LABELS = {"应用坞投屏设置", "悬浮球设置", "关于"};
+    private static final int TAB_LYRIC = 2;
+    private static final int TAB_ABOUT = 3;
+    /** 「关于」固定放最后。 */
+    private static final String[] TAB_LABELS = {"常规设置", "悬浮球设置", "副屏歌词", "关于"};
     private int tabIndex = TAB_DOCK;   // 真正取值在 onCreate 里（字段初始化时 Activity 还没 attach，不能碰 Context）
     private LinearLayout[] pages;
     private TextView[] navButtons;
@@ -132,6 +138,9 @@ public final class MainActivity extends Activity {
         refreshPermState();
         refreshBarState();
         refreshFloatState();
+        paintLyricState();
+        // 点进主界面先悄悄查一遍更新：没新版 / 打不开更新页都不做任何动作
+        Update.checkOnEntry(this);
         if (sRelaunchDock) {
             sRelaunchDock = false;
             status.setText("正在重新投放…");
@@ -238,6 +247,10 @@ public final class MainActivity extends Activity {
         pages[TAB_BALL].setOrientation(LinearLayout.VERTICAL);
         buildBallColumn(pages[TAB_BALL]);
 
+        pages[TAB_LYRIC] = new LinearLayout(this);
+        pages[TAB_LYRIC].setOrientation(LinearLayout.VERTICAL);
+        buildLyricColumn(pages[TAB_LYRIC]);
+
         pages[TAB_ABOUT] = new LinearLayout(this);
         pages[TAB_ABOUT].setOrientation(LinearLayout.VERTICAL);
         pages[TAB_ABOUT].addView(aboutBox(),
@@ -327,6 +340,24 @@ public final class MainActivity extends Activity {
         TextView v = Ui.text(this, "版本号：v" + versionName(), 16, Ui.FG);
         v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         box.addView(v);
+
+        // 检查更新：读 GitHub Releases，有更高版本才提示并下载到 Download 文件夹
+        LinearLayout upRow = new LinearLayout(this);
+        upRow.setOrientation(LinearLayout.HORIZONTAL);
+        upRow.setGravity(Gravity.CENTER_VERTICAL);
+        upRow.setPadding(0, Ui.dp(this, 8), 0, 0);
+        upRow.addView(Ui.button(this, "检查更新", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Update.checkManual(MainActivity.this);
+            }
+        }));
+        TextView upNote = Ui.text(this, "有新版本会提示，并下载到 Download 文件夹", 11, Ui.DIM);
+        LinearLayout.LayoutParams unlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        unlp.leftMargin = Ui.dp(this, 10);
+        upRow.addView(upNote, unlp);
+        box.addView(upRow);
         box.addView(Ui.space(this, 16));
 
         box.addView(Ui.text(this, "赞赏作者", 13, Ui.DIM));
@@ -439,6 +470,7 @@ public final class MainActivity extends Activity {
         rowOpen.addView(openState, olp);
         paintAppOpenFloat(openState);
         col.addView(rowOpen);
+
         col.addView(Ui.space(this, 16));
 
         // 2. 获取USB调试权限：原来的「2 悬浮窗授权 / 3 USB 调试永久授权 / 4 返回·主页键」
@@ -467,8 +499,9 @@ public final class MainActivity extends Activity {
                         + "/data/misc/adb/adb_keys，重启车机不用再手动允许"
                         + "（个别 ROM 不让写，那就只对本次开机有效，重启后再点一次允许即可）；\n"
                         + "· 悬浮窗：用本机 adb 把「显示在其他应用上层」打开，悬浮球才挂得到副屏；\n"
-                        + "· 无障碍：开启「副屏坞 · 返回/主页」，悬浮球面板里的「←」「⌂」才能用。\n"
-                        + "三项都绿了就能正常用悬浮球；哪项没成功下面状态栏会写明原因。",
+                        + "· 无障碍：开启「副屏坞 · 返回/主页」，悬浮球面板里的「←」「⌂」才能用；\n"
+                        + "· 通知使用权：开启后副屏歌词才能读到正在播放的音乐（打开副屏歌词时若缺这项也会自动帮你获取）。\n"
+                        + "都绿了就能正常用悬浮球和副屏歌词；哪项没成功下面状态栏会写明原因。",
                 11, Ui.DIM);
         permNote.setLineSpacing(Ui.dp(this, 3), 1f);
         permNote.setPadding(0, Ui.dp(this, 6), 0, 0);
@@ -582,6 +615,173 @@ public final class MainActivity extends Activity {
         boolean on = Prefs.appOpenFloat(this);
         tv.setText(on ? "已开启" : "已关闭");
         tv.setTextColor(on ? 0xFF4CAF50 : Ui.DIM);
+    }
+
+    /** 副屏歌词那一行的状态字 + 主屏/副屏开关配色。 */
+    private void paintLyricState() {
+        boolean on = Prefs.lyricOn(this);
+        boolean run = LyricService.isRunning();
+        boolean ntf = LyricService.hasNotificationAccess(this);
+        if (lyricState != null) {
+            String s;
+            if (!on) {
+                s = "已关闭";
+            } else if (run) {
+                s = ntf ? "运行中" : "运行中 · 缺通知使用权";
+            } else {
+                s = "已开启（等待启动）";
+            }
+            lyricState.setText(s);
+            lyricState.setTextColor(on && run && ntf ? 0xFF4CAF50 : Ui.DIM);
+        }
+        tintChip(lyricMainChip, Prefs.lyricMain(this));
+        tintChip(lyricSubChip, Prefs.lyricSub(this));
+        if (lyricStyleChips != null) {
+            int cur = Prefs.lyricStyle(this);
+            for (int i = 0; i < lyricStyleChips.length; i++) {
+                tintChip(lyricStyleChips[i], i == cur);
+            }
+        }
+    }
+
+    /** 单独一页：歌词舞台 —— 开关、效果、显示位置、权限都放这儿。 */
+    private void buildLyricColumn(LinearLayout col) {
+        col.addView(Ui.text(this, "1. 开关", 13, Ui.DIM));
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setGravity(Gravity.CENTER_VERTICAL);
+        row1.setPadding(0, Ui.dp(this, 2), 0, 0);
+        row1.addView(Ui.button(this, "副屏歌词", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean on = !Prefs.lyricOn(MainActivity.this);
+                Prefs.setLyricOn(MainActivity.this, on);
+                if (on) {
+                    ensureLyricPermission();
+                    LyricService.start(MainActivity.this);
+                } else {
+                    LyricService.stop(MainActivity.this);
+                }
+                paintLyricState();
+                status.setText(on
+                        ? "已开启副屏歌词：正在播放的音乐会自动显示歌词舞台。若缺少「通知使用权」已自动帮你获取（在「1. 常规设置」里也能手动点「获取USB调试权限」）。"
+                        : "已关闭副屏歌词。");
+            }
+        }));
+        lyricState = Ui.text(this, "", 11, Ui.DIM);
+        LinearLayout.LayoutParams lylp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lylp.leftMargin = Ui.dp(this, 10);
+        row1.addView(lyricState, lylp);
+        col.addView(row1);
+        col.addView(Ui.space(this, 14));
+
+        col.addView(Ui.text(this, "2. 显示效果（点一下立刻换，舞台右上角也能换）", 13, Ui.DIM));
+        LinearLayout rowStyle = new LinearLayout(this);
+        rowStyle.setOrientation(LinearLayout.HORIZONTAL);
+        rowStyle.setPadding(0, Ui.dp(this, 6), 0, 0);
+        final String[] styleNames = {"专辑舞台", "氛围歌词", "纸感跳动"};
+        lyricStyleChips = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            final int st = i;
+            TextView chip = Ui.chip(this, styleNames[i], false, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    LyricService.setStyle(MainActivity.this, st);
+                    paintLyricState();
+                    status.setText("歌词效果已切换为「" + LyricView.styleName(st) + "」");
+                }
+            });
+            lyricStyleChips[i] = chip;
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) {
+                clp.leftMargin = Ui.dp(this, 8);
+            }
+            rowStyle.addView(chip, clp);
+        }
+        col.addView(rowStyle);
+        col.addView(Ui.space(this, 14));
+
+        col.addView(Ui.text(this, "3. 显示位置", 13, Ui.DIM));
+        LinearLayout rowPos = new LinearLayout(this);
+        rowPos.setOrientation(LinearLayout.HORIZONTAL);
+        rowPos.setGravity(Gravity.CENTER_VERTICAL);
+        rowPos.setPadding(0, Ui.dp(this, 6), 0, 0);
+        lyricMainChip = Ui.chip(this, "主屏舞台（应用内）", Prefs.lyricMain(this), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // 主屏不用悬浮窗盖屏幕，直接打开 paozidocker 自己的全屏歌词页面
+                Prefs.setLyricMain(MainActivity.this, true);
+                ensureLyricPermission();
+                if (!LyricService.isRunning()) {
+                    Prefs.setLyricOn(MainActivity.this, true);
+                    LyricService.start(MainActivity.this);
+                }
+                paintLyricState();
+                startActivity(new Intent(MainActivity.this, LyricStageActivity.class));
+            }
+        });
+        rowPos.addView(lyricMainChip);
+        lyricSubChip = Ui.chip(this, "副屏歌词", Prefs.lyricSub(this), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean on = !Prefs.lyricSub(MainActivity.this);
+                Prefs.setLyricSub(MainActivity.this, on);
+                if (on) {
+                    ensureLyricPermission();
+                    if (!LyricService.isRunning()) {
+                        Prefs.setLyricOn(MainActivity.this, true);
+                        LyricService.start(MainActivity.this);
+                    }
+                }
+                paintLyricState();
+                LyricService.apply(MainActivity.this);
+                status.setText(on ? "副屏歌词已打开：歌词会投到选好的副屏上（右上角「× 退出」可关掉）。" : "副屏歌词已关闭。");
+            }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.leftMargin = Ui.dp(this, 8);
+        rowPos.addView(lyricSubChip, slp);
+        col.addView(rowPos);
+        col.addView(Ui.space(this, 10));
+
+        TextView lyricNote = Ui.text(this,
+                "说明：\n"
+                        + "· 「主屏舞台」在 paozidocker 里全屏打开歌词页面，不是系统悬浮窗，不挡别的应用，右上角「× 退出」或返回键退出；\n"
+                        + "· 「副屏歌词」会在副屏挂一个歌词窗，右上角同样有「× 退出」；\n"
+                        + "· 歌词来自音乐 APP 通过媒体会话公开出来的 LRC 歌词。飞牛音乐、跑跑桌面的播客/QQ音乐等会带歌词；"
+                        + "酷我/酷狗这类车机版如果不往媒体会话里放歌词，就只能显示歌名和专辑卡片（缺歌词）。\n"
+                        + "· 三种效果：专辑舞台（左侧队列卡片可左右拖、右侧滚动歌词）、氛围歌词（封面取色 + 同心圆环 + 中间大字）、纸感跳动（浅色纸感手写体逐词弹跳）。",
+                11, Ui.DIM);
+        lyricNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        lyricNote.setPadding(0, Ui.dp(this, 4), 0, 0);
+        col.addView(lyricNote);
+        paintLyricState();
+    }
+
+    /**
+     * 打开副屏歌词时顺手看一眼「通知使用权」：已经有了就什么都不做；
+     * 还没有就直接走常规设置里那套「获取USB调试权限」，把通知使用权（连同其它权限）一次开好。
+     */
+    private void ensureLyricPermission() {
+        if (LyricService.hasNotificationAccess(this)) {
+            return;
+        }
+        acquireUsbPermission();
+    }
+
+    /** Ui.chip 只有初始配色，切换后重新刷一下选中态。 */
+    private void tintChip(TextView chip, boolean on) {
+        if (chip == null) {
+            return;
+        }
+        GradientDrawable gd = new GradientDrawable();
+        gd.setCornerRadius(Ui.dp(this, 9));
+        gd.setColor(on ? Ui.ACCENT : 0xFF1B222C);
+        chip.setBackground(gd);
+        chip.setTextColor(on ? Ui.ON_ACCENT : Ui.FG);
     }
 
 
@@ -2358,7 +2558,7 @@ public final class MainActivity extends Activity {
     // ---------------- 一键获取悬浮球所需权限 ----------------
 
     /**
-     * 第一页「获取USB调试权限」：按顺序一次把悬浮球需要的四项权限都办好：
+     * 第一页「获取USB调试权限」：按顺序一次把悬浮球 / 副屏歌词需要的五项权限都办好：
      * 1) USB 永久授权（公钥写进 adb_keys，重启免弹窗）；
      * 2) 悬浮窗（appops 给本应用开 SYSTEM_ALERT_WINDOW）；
      * 3) 无障碍（adb 打开 NavService，面板的「← / ⌂」才能用）；
@@ -2366,7 +2566,7 @@ public final class MainActivity extends Activity {
      * 全程在本机 adb 通道上跑，首次会弹「允许 USB 调试吗」，点允许即可。
      */
     private void acquireUsbPermission() {
-        status.setText("正在获取悬浮球所需的权限（USB 调试 / 悬浮窗 / 无障碍）…\n"
+        status.setText("正在获取所需权限（USB 调试 / 悬浮窗 / 无障碍 / 通知使用权）…\n"
                 + "首次可能弹出「允许 USB 调试吗」，请点允许。");
         new Thread(new Runnable() {
             @Override
@@ -2381,6 +2581,7 @@ public final class MainActivity extends Activity {
                 final boolean persisted = channel && LocalAdb.persistNow(ctx);
                 final String ovErr = channel ? grantOverlay(ctx) : "adb 通道不通，跳过";
                 final String a11yErr = channel ? grantA11y(ctx) : "adb 通道不通，跳过";
+                final String ntfErr = channel ? grantNotification(ctx) : "adb 通道不通，跳过";
                 // 电池优化白名单：有的车机 ROM 开着 Doze / 省电策略，会把悬浮球冻掉或杀掉。
                 // shell 一条命令加白（不需要弹窗），加完用 PowerManager 回读确认。
                 boolean batOk = false;
@@ -2399,6 +2600,7 @@ public final class MainActivity extends Activity {
                     @Override
                     public void run() {
                         refreshPermState();
+                        paintLyricState();
                         StringBuilder sb = new StringBuilder("获取USB调试权限结果：\n");
                         if (persisted) {
                             sb.append("· USB 调试：已永久授权（公钥在 adb_keys，重启免弹窗）");
@@ -2409,6 +2611,9 @@ public final class MainActivity extends Activity {
                         }
                         sb.append("\n· 悬浮窗：").append(ovErr == null ? "已授权" : "未完成（" + ovErr + "）");
                         sb.append("\n· 无障碍：").append(a11yErr == null ? "已开启" : "未完成（" + a11yErr + "）");
+                        sb.append("\n· 通知使用权：").append(ntfErr == null
+                                ? "已开启（副屏歌词可读正在播放的音乐）"
+                                : "未完成（" + ntfErr + "；副屏歌词会读不到歌）");
                         sb.append("\n· 电池优化：").append(batOkF
                                 ? "已加白名单（后台不会被省电策略冻结）"
                                 : "未加白（adb 通道不通时跳过；多数车机 Doze 默认关闭，影响不大）");
@@ -2485,6 +2690,42 @@ public final class MainActivity extends Activity {
             }
         }
         return "设置写进去了但服务还没连上";
+    }
+
+    /** 后台线程：用本机 adb 开通知使用权（副屏歌词读系统正在播放的音乐要用）；成功返回 null。 */
+    private String grantNotification(Context ctx) {
+        if (LyricService.hasNotificationAccess(ctx)) {
+            return null;
+        }
+        final String comp = ctx.getPackageName() + "/" + LyricListener.class.getName();
+        LocalAdb.shell(ctx, "cmd notification allow_listener " + comp);
+        try {
+            Thread.sleep(500L);
+        } catch (InterruptedException ignored) {
+        }
+        if (LyricService.hasNotificationAccess(ctx)) {
+            return null;
+        }
+        // 老 ROM 没有 cmd notification：直接把组件写进 secure 设置
+        LocalAdb.Result r1 = LocalAdb.shell(ctx, "settings get secure enabled_notification_listeners");
+        String cur = r1.ok ? r1.output.trim() : "";
+        if ("null".equalsIgnoreCase(cur)) {
+            cur = "";
+        }
+        if (!cur.contains(comp)) {
+            String list = cur.length() == 0 ? comp : cur + ":" + comp;
+            String[] users = {"", "--user 10", "--user 0"};
+            for (int i = 0; i < users.length; i++) {
+                String pre = users[i].length() == 0 ? "" : users[i] + " ";
+                LocalAdb.shell(ctx, "settings " + pre + "put secure enabled_notification_listeners '"
+                        + list + "'");
+            }
+            try {
+                Thread.sleep(500L);
+            } catch (InterruptedException ignored) {
+            }
+        }
+        return LyricService.hasNotificationAccess(ctx) ? null : "命令发出去了仍未生效";
     }
 
     private void toast(String s) {

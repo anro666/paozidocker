@@ -5,4 +5,5 @@
     <string name="nav_desc">只用来触发「返回」和「主页」两个系统动作（副屏没有导航栏，点开应用后需要它们）。不读取屏幕内容、不监听输入。</string>
     <string name="float_channel">副屏悬浮球</string>
     <string name="float_channel_desc">让悬浮球常驻副屏，需要常驻通知</string>
+    <string name="lyric_label">副屏歌词</string>
 </resources>

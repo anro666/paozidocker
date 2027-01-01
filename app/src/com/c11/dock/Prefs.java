@@ -354,4 +354,42 @@ public final class Prefs {
         }
         sp(c).edit().putString("dock_app_order", sb.toString()).apply();
     }
+
+    // ---------------- 副屏歌词 ----------------
+
+    /** 副屏歌词总开关（歌词舞台）。 */
+    public static boolean lyricOn(Context c) {
+        return sp(c).getBoolean("lyric", false);
+    }
+
+    public static void setLyricOn(Context c, boolean v) {
+        sp(c).edit().putBoolean("lyric", v).apply();
+    }
+
+    /** 歌词效果：0 专辑舞台 / 1 氛围歌词 / 2 纸感跳动。 */
+    public static int lyricStyle(Context c) {
+        return sp(c).getInt("lyric_style", 0);
+    }
+
+    public static void setLyricStyle(Context c, int v) {
+        sp(c).edit().putInt("lyric_style", v).apply();
+    }
+
+    /** 歌词舞台是否也显示在主屏。 */
+    public static boolean lyricMain(Context c) {
+        return sp(c).getBoolean("lyric_main", false);
+    }
+
+    public static void setLyricMain(Context c, boolean v) {
+        sp(c).edit().putBoolean("lyric_main", v).apply();
+    }
+
+    /** 歌词舞台是否显示在副屏（默认开）。 */
+    public static boolean lyricSub(Context c) {
+        return sp(c).getBoolean("lyric_sub", true);
+    }
+
+    public static void setLyricSub(Context c, boolean v) {
+        sp(c).edit().putBoolean("lyric_sub", v).apply();
+    }
 }

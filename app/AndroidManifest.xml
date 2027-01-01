@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 检查更新下载 apk 到公共 Download 目录：Android 9 及以下需要存储权限，10+ 由 DownloadManager 直接写 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- 部分车机 ROM 开着 Doze / 省电策略，会把悬浮球后台冻掉；请求加白 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -23,6 +25,7 @@
 
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
@@ -45,6 +48,13 @@
             android:exported="true"
             android:launchMode="singleInstance"
             android:resizeableActivity="true"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+
+        <!-- 主屏歌词舞台：应用内全屏页面（不用悬浮窗盖主屏） -->
+        <activity
+            android:name=".LyricStageActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|uiMode"
+            android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
 
         <!-- 圆形取景：选完图后框一下再落盘 -->
@@ -75,6 +85,22 @@
         <service
             android:name=".FloatBallService"
             android:exported="false" />
+
+        <!-- 副屏歌词：监听系统正在播放的音乐（MediaSession），把歌词舞台画到主屏/副屏 -->
+        <service
+            android:name=".LyricService"
+            android:exported="false" />
+
+        <!-- 只为拿到「读取正在播放的音乐」所需的通知使用权资格；不读通知内容 -->
+        <service
+            android:name=".LyricListener"
+            android:exported="true"
+            android:label="@string/lyric_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- 只用来发「返回 / 主页」全局动作，不读屏 -->
         <service
