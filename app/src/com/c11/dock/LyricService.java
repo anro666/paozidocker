@@ -469,6 +469,9 @@ public class LyricService extends Service {
             } catch (Throwable ignored) {
             }
             wm.addView(v, lp);
+            // 歌词窗和悬浮球同为 TYPE_APPLICATION_OVERLAY，后挂的在上——刚挂完立刻让球重新叠回来，
+            // 否则全屏歌词会把正在跑的悬浮球整块盖住（看不见也点不到）。
+            FloatBallService.raiseToFront(this);
             Win w = new Win();
             w.displayId = d.getDisplayId();
             w.wm = wm;
@@ -879,13 +882,56 @@ public class LyricService extends Service {
         lastTitleKey = key;
         if (pages.isEmpty()) {
             buildPagesFromMetadata();
-            for (int i = 0; i < allViews().size(); i++) {
-                allViews().get(i).setPages(pages, playingPage);
-            }
+            pushPages();
         } else if (trackChanged) {
             recalcPlayingPage(true);
         } else {
-            applyArtToPlayingPage();
+            applyMetaToCurrentPage(false);
+        }
+    }
+
+    private void pushPages() {
+        for (int i = 0; i < allViews().size(); i++) {
+            allViews().get(i).setPages(pages, playingPage);
+        }
+    }
+
+    private void invalidateAll() {
+        for (int i = 0; i < allViews().size(); i++) {
+            allViews().get(i).invalidate();
+        }
+    }
+
+    /**
+     * 当前这张卡（playingPage）的歌名 / 歌手 / 封面一律以媒体会话的元数据为准。
+     * 队列里的标题常常是旧值或格式不同，专辑舞台显示的必须是正在播的这首。
+     */
+    private void applyMetaToCurrentPage(boolean push) {
+        if (pages.isEmpty()) {
+            return;
+        }
+        if (playingPage < 0 || playingPage >= pages.size()) {
+            playingPage = 0;
+        }
+        LyricView.Page p = pages.get(playingPage);
+        boolean changed = false;
+        if (title.length() > 0 && !title.equals(p.title)) {
+            p.title = title;
+            changed = true;
+        }
+        if (artist.length() > 0 && !artist.equals(p.sub)) {
+            p.sub = artist;
+            changed = true;
+        }
+        if (mdArt != null && p.cover != mdArt) {
+            p.cover = mdArt;
+            p.tint = 0;
+            changed = true;
+        }
+        if (push) {
+            pushPages();
+        } else if (changed) {
+            invalidateAll();
         }
     }
 
@@ -963,38 +1009,66 @@ public class LyricService extends Service {
         pages.add(p);
     }
 
+    /**
+     * 队列页与当前元数据是否是同一首：只比歌名（忽略大小写 / 首尾空白 / 全角空格）。
+     * 队列里的副标题格式常和会话里的歌手不一致（如「歌手 - 专辑」），拿它做匹配容易误判。
+     */
     private boolean matches(LyricView.Page p, String t, String a) {
         if (p == null) {
             return false;
         }
-        if (!p.title.equals(t)) {
-            return false;
-        }
-        return p.sub.length() == 0 || a.length() == 0 || p.sub.equals(a);
+        String pt = norm(p.title);
+        String qt = norm(t);
+        return pt.length() > 0 && pt.equals(qt);
     }
 
+    private static String norm(String s) {
+        return s == null ? "" : s.replace('\u3000', ' ').trim().toLowerCase();
+    }
+
+    private int indexOfPage(String t, String a) {
+        for (int i = 0; i < pages.size(); i++) {
+            if (matches(pages.get(i), t, a)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 换歌后定位到正在播的那张卡：队列里有同名的就翻到它，
+     * 对不上（比如跑跑桌面宿主给的队列歌名/歌手和会话里正在播的对不上）就丢掉队列，
+     * 直接按当前元数据建一张卡——否则专辑舞台会一直停在队列第一张，显示成第一首的信息。
+     */
     private void recalcPlayingPage(boolean pushViews) {
         if (pages.isEmpty()) {
             playingPage = 0;
             return;
         }
-        int idx = -1;
-        for (int i = 0; i < pages.size(); i++) {
-            if (matches(pages.get(i), title, artist)) {
-                idx = i;
-                break;
+        boolean hasMeta = title.length() > 0 || artist.length() > 0;
+        if (!hasMeta) {
+            if (playingPage >= pages.size()) {
+                playingPage = 0;
             }
+            if (pushViews) {
+                pushPages();
+            }
+            return;
         }
+        int idx = indexOfPage(title, artist);
         if (idx >= 0) {
             playingPage = idx;
-        } else if (playingPage >= pages.size()) {
-            playingPage = 0;
+            applyMetaToCurrentPage(false);
+            applyArtToPlayingPage();
+            if (pushViews) {
+                pushPages();
+            }
+            return;
         }
+        buildPagesFromMetadata();
         applyArtToPlayingPage();
         if (pushViews) {
-            for (int i = 0; i < allViews().size(); i++) {
-                allViews().get(i).setPages(pages, playingPage);
-            }
+            pushPages();
         }
     }
 

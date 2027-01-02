@@ -61,6 +61,8 @@ public final class FloatBallService extends Service implements DockView.Callback
     private static final String CHANNEL = "float_ball";
 
     private static volatile boolean running = false;
+    /** 正在跑的服务实例：副屏歌词挂窗后直接让它把球提到上层，不用再走 startService。 */
+    private static volatile FloatBallService sInstance;
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -126,11 +128,39 @@ public final class FloatBallService extends Service implements DockView.Callback
         }
     }
 
+    /**
+     * 让正在运行的悬浮球重新叠到最上层。
+     *
+     * 副屏歌词也是 TYPE_APPLICATION_OVERLAY 全屏窗口，比球后挂时会把球盖住（球看不见、也点不到）。
+     * 同类型窗口只能靠「摘掉再挂一遍」刷新叠放顺序，所以由歌词服务在挂完窗口后喊一声。
+     * 球没在跑时什么都不做，别把服务拉起来。
+     */
+    static void raiseToFront(Context c) {
+        if (!running) {
+            return;
+        }
+        final FloatBallService s = sInstance;
+        if (s == null) {
+            return;
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            s.raiseWindows();
+        } else {
+            s.main.post(new Runnable() {
+                @Override
+                public void run() {
+                    s.raiseWindows();
+                }
+            });
+        }
+    }
+
     // ---------------- 生命周期 ----------------
 
     @Override
     public void onCreate() {
         super.onCreate();
+        sInstance = this;
         Ui.setScale(Prefs.dockScale(this));
         startForegroundCompat();
 
@@ -362,6 +392,9 @@ public final class FloatBallService extends Service implements DockView.Callback
     @Override
     public void onDestroy() {
         running = false;
+        if (sInstance == this) {
+            sInstance = null;
+        }
         main.removeCallbacks(autoRescueBoot);
         main.removeCallbacks(hideBarAfterRescue);
         main.removeCallbacks(displayRetryTask);
@@ -612,6 +645,34 @@ public final class FloatBallService extends Service implements DockView.Callback
                 ballLp.y = Math.max(0, Math.min(ballLp.y, m.heightPixels - size));
             }
             wm.updateViewLayout(ball, ballLp);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 把球（以及已经打开的面板）重新挂回窗口管理器，提到所有同类型窗口的最上面。
+     * 先摘后挂，窗口的叠放顺序变成最新；面板若开着就紧跟着再挂一次，保持在球之上。
+     */
+    private void raiseWindows() {
+        if (ball == null || ballLp == null || wm == null) {
+            return;
+        }
+        boolean panelOpen = panel != null && panelLp != null;
+        if (panelOpen) {
+            try {
+                wm.removeViewImmediate(panel);
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            wm.removeViewImmediate(ball);
+        } catch (Throwable ignored) {
+        }
+        try {
+            wm.addView(ball, ballLp);
+            if (panelOpen) {
+                wm.addView(panel, panelLp);
+            }
         } catch (Throwable ignored) {
         }
     }

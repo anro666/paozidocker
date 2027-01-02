@@ -143,6 +143,24 @@ public class LyricView extends View {
     private final Path pIcon = new Path();
     private final Paint pIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    // ---- 沉浸模式：点空白处切换，隐藏底部播放控制条 + 右上角「效果 / 退出」，8 秒无操作自动进入 ----
+    private boolean immersive;
+    private boolean blankDown;
+    private float blankDownX;
+    private float blankDownY;
+    private static final long AUTO_IMMERSIVE_MS = 8000L;
+    private final Runnable autoImmersive = new Runnable() {
+        @Override
+        public void run() {
+            if (!immersive && isAttachedToWindow()) {
+                immersive = true;
+                resetCtrl();
+                blankDown = false;
+                invalidate();
+            }
+        }
+    };
+
     /** 专辑卡片被拖过一页：dir = +1 下一首 / -1 上一首（由外面去通知播放器切歌）。 */
     interface PageSwipe {
         void onPageSwipe(int dir);
@@ -296,6 +314,68 @@ public class LyricView extends View {
         invalidate();
     }
 
+    // ---------------- 沉浸模式 ----------------
+
+    /**
+     * 沉浸：只留歌词/卡片本体，隐藏底部「上一首 / 播放暂停 / 下一首」控制条和右上角「效果 · xxx / × 退出」。
+     * 点一下空白处切换；显示状态下 8 秒没有操作自动进入（固定值，不做成设置项）。
+     */
+    void setImmersive(boolean on) {
+        if (immersive == on) {
+            return;
+        }
+        immersive = on;
+        blankDown = false;
+        resetCtrl();
+        exitDown = false;
+        exitPressed = false;
+        styleDown = false;
+        stylePressed = false;
+        if (on) {
+            removeCallbacks(autoImmersive);
+        } else {
+            armAutoImmersive();
+        }
+        invalidate();
+    }
+
+    boolean isImmersive() {
+        return immersive;
+    }
+
+    /** 重新开始数 8 秒。 */
+    private void armAutoImmersive() {
+        removeCallbacks(autoImmersive);
+        if (isAttachedToWindow()) {
+            postDelayed(autoImmersive, AUTO_IMMERSIVE_MS);
+        }
+    }
+
+    /** 点空白处：沉浸中就唤出控制条并重新计时，没沉浸就直接进入沉浸。 */
+    private void onBlankTap() {
+        if (immersive) {
+            immersive = false;
+            invalidate();
+            armAutoImmersive();
+        } else {
+            removeCallbacks(autoImmersive);
+            immersive = true;
+            invalidate();
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        armAutoImmersive();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        removeCallbacks(autoImmersive);
+    }
+
     // ---------------- 触摸 ----------------
     // 全屏悬浮窗默认会盖住下面所有应用，所以这里只接管两类触摸：
     //   1) 右上角「× 退出」按钮；
@@ -317,13 +397,17 @@ public class LyricView extends View {
             styleDown = false;
             stylePressed = false;
             resetCtrl();
-            if (hasExit && exitHit.contains(x, y)) {
+            blankDown = false;
+            if (!immersive) {
+                armAutoImmersive();
+            }
+            if (!immersive && hasExit && exitHit.contains(x, y)) {
                 exitDown = true;
                 exitPressed = true;
                 invalidate();
                 return true;
             }
-            if (onStyle != null) {
+            if (!immersive && onStyle != null) {
                 styleRect(styleHit);
                 if (styleHit.contains(x, y)) {
                     styleDown = true;
@@ -332,7 +416,7 @@ public class LyricView extends View {
                     return true;
                 }
             }
-            if (onSkip != null || onPlayToggle != null) {
+            if (!immersive && (onSkip != null || onPlayToggle != null)) {
                 ctrlRects(ctrlPrevHit, ctrlPlayHit, ctrlNextHit);
                 int id = 0;
                 if (onSkip != null && ctrlPrevHit.contains(x, y)) {
@@ -350,13 +434,15 @@ public class LyricView extends View {
                     return true;
                 }
             }
+            blankDown = true;
+            blankDownX = x;
+            blankDownY = y;
             if (style == STYLE_STAGE && pages.size() > 1 && x <= panelLeft()) {
                 cancelSnap();
                 downX = x;
                 dragging = false;
-                return true;
             }
-            return false;
+            return true;
         }
         if (exitDown) {
             if (action == MotionEvent.ACTION_MOVE) {
@@ -439,6 +525,26 @@ public class LyricView extends View {
                 invalidate();
                 return true;
             }
+        }
+        if (blankDown) {
+            if (action == MotionEvent.ACTION_MOVE) {
+                float slop = 12f * exitUnit();
+                if (Math.abs(x - blankDownX) > slop || Math.abs(y - blankDownY) > slop) {
+                    // 划动了：不算「点空白」，后面交给专辑卡片拖动处理
+                    blankDown = false;
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                blankDown = false;
+                onBlankTap();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                blankDown = false;
+                return true;
+            }
+            return true;
         }
         if (style != STYLE_STAGE || pages.size() <= 1) {
             return false;
@@ -612,8 +718,10 @@ public class LyricView extends View {
         } else {
             drawStage(c, w, h, s);
         }
-        drawControls(c, w, h, s);
-        drawExit(c, w, h);
+        if (!immersive) {
+            drawControls(c, w, h, s);
+            drawExit(c, w, h);
+        }
         // 播放中且有歌词：逐字点亮 / 滚动是连续动画，自己按帧驱动重绘，
         // 不再依赖 LyricService 每 80ms 推一次进度（那样只有 12fps，看起来一格一格跳）。
         if (playing && style == STYLE_STAGE && lyric != null && !lyric.isEmpty()
@@ -641,6 +749,9 @@ public class LyricView extends View {
 
     /** 按钮左侧要留出的避让宽度（给右上角的音源文字 / 小封面让位）。 */
     private float exitReserve() {
+        if (immersive) {
+            return 0f;
+        }
         float u = exitUnit();
         float w = 0f;
         if (onStyle != null) {
